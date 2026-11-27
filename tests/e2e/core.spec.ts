@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { completeSimulator } from './training';
+import { getScenario } from '../../src/content/scenarios';
 
 async function readStore(page: Page) {
   return page.evaluate(async () => {
@@ -31,11 +33,13 @@ async function completeS01(page: Page, unsafe = false) {
     await page.getByRole('button', { name: '拒绝提供验证码' }).click();
   }
   await page.getByRole('button', { name: '继续安全动作' }).click();
-  await page.getByRole('button', { name: '拒绝提供并暂停联系（模拟）' }).click();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeDisabled();
+  await completeSimulator(page);
   await page.getByRole('button', { name: '结束联系，自己查找官方渠道' }).click();
   await page.getByRole('button', { name: '继续安全动作' }).click();
-  await page.getByRole('button', { name: '通过自己查找的官方渠道核实（模拟）' }).click();
+  await completeSimulator(page);
   await expect(page.getByRole('heading', { name: '这次练习完成了' })).toBeVisible();
+  await expect.poll(async () => (await readStore(page)).attempts[0]?.status).toBe('completed');
 }
 
 test('E01 new visitor starts directly with a clear simulation label', async ({ page }) => {
@@ -66,8 +70,9 @@ test('E03 unsafe branch preserves the first result and recommends cross-scenario
   expect(store.attempts[0].events.some((event) => event.choiceId === 's01-a')).toBe(true);
   await expect(page.getByText('另有 1 次纠正选择')).toBeVisible();
   await expect(page.getByRole('link', { name: /再练：消息里的信息保护/ })).toHaveAttribute('href', /S07\?new=1/);
-  await page.getByRole('link', { name: '查看我的学习' }).click();
+  await page.getByRole('link', { name: '查看学习成长' }).click();
   await expect(page.getByText('建议复习').first()).toBeVisible();
+  await page.locator('details').first().locator('summary').click();
   await expect(page.getByText('把验证码告诉对方')).toBeVisible();
 });
 
@@ -75,25 +80,30 @@ test('E05 refresh and exit restore the real node without completion', async ({ p
   await page.goto('/#/practice/S01?new=1');
   await page.getByRole('button', { name: '拒绝提供验证码' }).click();
   await page.getByRole('button', { name: '继续安全动作' }).click();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeDisabled();
   await page.reload();
-  await expect(page.getByRole('button', { name: '拒绝提供并暂停联系（模拟）' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeDisabled();
   expect((await readStore(page)).attempts[0].status).toBe('in_progress');
   await page.getByRole('button', { name: '退出并保留进度' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '退出并保留进度' }).click();
   await expect(page.getByRole('button', { name: '继续上次练习' })).toBeVisible();
   expect((await readStore(page)).attempts[0].status).toBe('in_progress');
   await page.getByRole('button', { name: '继续上次练习' }).click();
-  await expect(page.getByRole('button', { name: '拒绝提供并暂停联系（模拟）' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeVisible();
 });
 
 test('E05 skip is recorded as skipped, never as mastery', async ({ page }) => {
   await page.goto('/#/practice/S02?new=1');
+  await page.getByRole('button', { name: '按对方要求开启共享' }).click();
   await page.getByRole('button', { name: '跳过练习' }).click();
   await page.getByRole('button', { name: '确认跳过' }).click();
-  await expect(page.getByRole('heading', { name: '我的学习' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '学习成长' })).toBeVisible();
   const store = await readStore(page);
   expect(store.attempts[0].status).toBe('abandoned');
   expect(store.attempts[0].events.at(-1)?.kind).toBe('skip');
+  await page.locator('details').first().locator('summary').click();
   await expect(page.getByText('已跳过')).toBeVisible();
 });
 
@@ -144,7 +154,7 @@ test('E08 simulated area makes no external requests and has no real input or lin
   await page.getByRole('button', { name: '再试一次' }).click();
   await page.getByRole('button', { name: '拒绝共享屏幕' }).click();
   await page.getByRole('button', { name: '继续安全动作' }).click();
-  await page.getByRole('button', { name: '结束模拟共享（模拟）' }).click();
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeVisible();
   expect(external).toEqual([]);
   await expect(page.locator('main a[href^="tel:"], main a[href^="sms:"], main input, main form')).toHaveCount(0);
 });
@@ -160,14 +170,17 @@ test('E09 real help clearly separates 110 and 96110 and provides official source
 
 test('E10 unsupported speech leaves the full text training path usable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true }));
-  await completeS01(page);
+  await page.reload();
+  await page.goto('/#/practice/S01?new=1');
   await expect(page.getByText('此浏览器不支持朗读，可直接阅读文字。')).toBeVisible();
+  await completeS01(page);
 });
 
 test('E11 confirmed deletion removes real records and settings', async ({ page }) => {
   await completeS01(page);
   await page.goto('/#/settings');
-  await page.getByRole('checkbox', { name: /高对比度/ }).check();
+  await page.getByRole('checkbox', { name: /高对比度/ }).click();
+  await expect(page.getByRole('checkbox', { name: /高对比度/ })).toBeChecked();
   await page.getByRole('button', { name: '删除全部学习记录和设置' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '确认删除' }).click();
   await expect(page.getByText('本机学习记录和设置已删除。')).toBeVisible();
@@ -178,14 +191,15 @@ test('E11 confirmed deletion removes real records and settings', async ({ page }
 });
 
 test('E11 storage failure is explicit and allows temporary practice without claiming persistence', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }));
-  await page.goto('/');
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get: () => { throw new Error('IndexedDB disabled for fallback test'); }, configurable: true }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '今天，练一练防骗本领' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('不会保存');
   await page.getByRole('button', { name: '开始安全练习' }).click();
   await page.getByRole('button', { name: '拒绝提供验证码' }).click();
   await page.getByRole('button', { name: '继续安全动作' }).click();
-  await expect(page.getByRole('button', { name: '拒绝提供并暂停联系（模拟）' })).toBeVisible();
-  await expect(page.getByText(/保存成功|已保存/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /保存成功|已保存/ })).toHaveCount(0);
 });
 
 test('E11 competing tabs cannot record two choices at one node', async ({ page, context }) => {
@@ -195,16 +209,16 @@ test('E11 competing tabs cannot record two choices at one node', async ({ page, 
   await second.goto('/#/practice/S01');
   await expect(second.getByRole('button', { name: '拒绝提供验证码' })).toBeVisible();
   await Promise.all([
-    page.getByRole('button', { name: '拒绝提供验证码' }).click(),
-    second.getByRole('button', { name: '把验证码告诉对方' }).click(),
+    page.getByRole('button', { name: '拒绝提供验证码' }).dispatchEvent('click'),
+    second.getByRole('button', { name: '把验证码告诉对方' }).dispatchEvent('click'),
   ]);
   await expect.poll(async () => (await readStore(page)).attempts[0]?.events.length).toBe(1);
   await second.close();
 });
 
 test('E12 direct routes and refresh work with empty and existing data', async ({ page }) => {
-  for (const route of ['/#/', '/#/scenarios', '/#/review', '/#/help', '/#/settings', '/#/practice/S08?new=1']) {
-    await page.goto(`/${route}`);
+  for (const route of ['/#/', '/#/scenarios', '/#/review', '/#/help', '/#/action-card', '/#/settings', '/#/practice/S08?new=1']) {
+    await page.goto(route);
     await page.reload();
     await expect(page.locator('h1')).toBeVisible();
   }
@@ -212,16 +226,18 @@ test('E12 direct routes and refresh work with empty and existing data', async ({
 });
 
 test('U10 content version mismatch preserves history and requires a new attempt', async ({ page }) => {
-  await page.evaluate(async () => {
+  const snapshot = structuredClone(getScenario('S01')!);
+  snapshot.version = 2;
+  await page.evaluate(async (scenarioSnapshot) => {
     const request = indexedDB.open('silverguard');
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
     const id = crypto.randomUUID();
     const tx = db.transaction(['attempts', 'meta'], 'readwrite');
-    tx.objectStore('attempts').put({ id, scenarioId: 'S01', scenarioVersion: 2, mode: 'learning', status: 'in_progress', nodeId: 's01-c1', events: [], startedAt: Date.now() });
+    tx.objectStore('attempts').put({ id, scenarioId: 'S01', scenarioVersion: 2, scenarioSnapshot, mode: 'learning', status: 'in_progress', nodeId: scenarioSnapshot.startId, revision: 0, events: [], startedAt: Date.now() });
     tx.objectStore('meta').put({ key: 'activeAttempt', value: id });
     await new Promise<void>((resolve) => { tx.oncomplete = () => resolve(); });
     db.close();
-  });
+  }, snapshot);
   await page.goto('/#/practice/S01');
   await expect(page.getByRole('heading', { name: '练习内容已更新' })).toBeVisible();
   await page.getByRole('button', { name: '重新开始' }).click();

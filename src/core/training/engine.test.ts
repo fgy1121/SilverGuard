@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS, getNode, getScenario } from '../../content/scenarios';
-import { abandonAttempt, beginAttempt, completeSafeAction, retryChoice, selectChoice } from './engine';
+import { abandonAttempt, advanceToSafeAction, beginAttempt, completeSafeAction, retryChoice, selectChoice } from './engine';
 import { validateAllScenarios, validateScenario } from './validate';
 import type { Attempt, Scenario } from '../types';
 
@@ -19,7 +19,7 @@ function finishProtective(attempt: Attempt, scenario: Scenario, now = 1000) {
     } else if (node.kind === 'safeAction') {
       current = completeSafeAction(current, scenario, now + guard)!;
     } else if (node.kind === 'feedback' && !node.retry) {
-      current = { ...current, nodeId: node.safeActionId };
+      current = advanceToSafeAction(current, scenario)!;
     } else throw new Error(`Unexpected node ${current.nodeId}`);
   }
   return current;
@@ -27,7 +27,7 @@ function finishProtective(attempt: Attempt, scenario: Scenario, now = 1000) {
 
 describe('U01 all scenario graphs', () => {
   it('has unique valid reachable content and protective completion paths', () => {
-    expect(SCENARIOS).toHaveLength(8);
+    expect(SCENARIOS).toHaveLength(9);
     expect(validateAllScenarios()).toEqual([]);
     SCENARIOS.forEach(validateScenario);
   });
@@ -55,6 +55,10 @@ describe.each(SCENARIOS)('$id state machine', (scenario) => {
     expect(completed.completedAt).toBeDefined();
     expect(completed.events.filter((event) => event.kind === 'safe_action').length).toBeGreaterThan(0);
     expect(completed.events.at(-1)?.kind).toBe('safe_action');
+    completed.events.filter((event) => event.kind === 'safe_action').forEach((event) => {
+      expect(event.relatedChoiceEventId).toBeDefined();
+      expect(completed.events.find((candidate) => candidate.id === event.relatedChoiceEventId)?.kind).toBe('choice');
+    });
   });
 
   it('explains an unsafe choice, preserves it, and retries the same decision', () => {
@@ -71,7 +75,12 @@ describe.each(SCENARIOS)('$id state machine', (scenario) => {
     expect(feedback.retry).toBe(true);
     const retried = retryChoice(attempt, scenario)!;
     expect(retried.nodeId).toBe(node.id);
-    expect(retried.events).toHaveLength(1);
+    expect(retried.events).toHaveLength(2);
+    expect(retried.events[1]).toMatchObject({ kind: 'retry', seq: 2 });
+    expect(retried.events.map((event) => event.id)).toEqual([`${retried.id}:1`, `${retried.id}:2`]);
+    const repeatedUnsafe = selectChoice(retried, scenario, unsafe.id, 150)!;
+    expect(repeatedUnsafe.events.filter((event) => event.kind === 'choice' && event.choiceId === unsafe.id)).toHaveLength(2);
+    expect(repeatedUnsafe.events[0]).toMatchObject({ choiceId: unsafe.id, safety: 'needs_review' });
     expect(finishProtective(retried, scenario, 200).status).toBe('completed');
     expect(retried.events[0].safety).toBe('needs_review');
   });
@@ -102,6 +111,18 @@ describe('U04/U06/U10', () => {
     attempt = selectChoice(attempt, scenario, uncertain.id, 101)!;
     expect(attempt.events[0].safety).toBe('uncertain');
     expect(finishProtective(attempt, scenario).status).toBe('completed');
+  });
+
+  it('advances from feedback without recording a safe action before the action node', () => {
+    const scenario = getScenario('S01')!;
+    let attempt = beginAttempt(scenario, 100, 'feedback-advance');
+    attempt = selectChoice(attempt, scenario, 's01-a', 101)!;
+    expect(completeSafeAction(attempt, scenario, 102)).toBeNull();
+    const advanced = advanceToSafeAction(attempt, scenario)!;
+    expect(advanced.nodeId).toBe('s01-safe1');
+    expect(advanced.events).toHaveLength(1);
+    expect(advanced.events[0].kind).toBe('choice');
+    expect(advanceToSafeAction(advanced, scenario)).toBeNull();
   });
 
   it('does not mark exit or skip as completion', () => {

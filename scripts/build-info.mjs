@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const run = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -14,10 +14,14 @@ try {
   dirty = true;
 }
 const buildId = randomUUID();
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const contentVersion = readFileSync('src/content/scenarios.ts', 'utf8').match(/CONTENT_VERSION = '([^']+)'/)?.[1];
+const schemaVersion = Number(readFileSync('src/db/schema.ts', 'utf8').match(/SCHEMA_VERSION = (\d+)/)?.[1]);
+if (!contentVersion || !Number.isInteger(schemaVersion)) throw new Error('Unable to read content or schema version');
 const info = {
-  appVersion: '1.0.0', commit, commitTime, buildId,
-  builtAt: new Date().toISOString(), contentVersion: '2026-11-27.1',
-  schemaVersion: 1, dirty,
+  appVersion: pkg.version, commit, commitTime, buildId,
+  builtAt: new Date().toISOString(), contentVersion,
+  schemaVersion, dirty,
 };
 mkdirSync('public', { recursive: true });
 writeFileSync('public/build-info.json', JSON.stringify(info, null, 2));

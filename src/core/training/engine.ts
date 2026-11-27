@@ -1,47 +1,79 @@
 import { getChoice, getNode } from '../../content/scenarios';
-import type { Attempt, DecisionEvent, Scenario } from '../types';
+import type { Attempt, AttemptMode, DecisionEvent, Scenario } from '../types';
 
-export function beginAttempt(scenario: Scenario, now = Date.now(), id: string = crypto.randomUUID()): Attempt {
+export function beginAttempt(
+  scenario: Scenario,
+  now = Date.now(),
+  id: string = crypto.randomUUID(),
+  mode: AttemptMode = 'learning',
+): Attempt {
   return {
-    id, scenarioId: scenario.id, scenarioVersion: scenario.version, mode: 'learning',
-    status: 'in_progress', nodeId: scenario.startId, events: [], startedAt: now,
+    id, scenarioId: scenario.id, scenarioVersion: scenario.version,
+    scenarioSnapshot: structuredClone(scenario), mode,
+    status: 'in_progress', nodeId: scenario.startId, revision: 0, events: [], startedAt: now,
   };
 }
 
-function withEvent(attempt: Attempt, event: DecisionEvent): Attempt {
-  return { ...attempt, events: [...attempt.events, event] };
+function withEvent(attempt: Attempt, event: Omit<DecisionEvent, 'id' | 'seq'>): Attempt {
+  const seq = attempt.revision + 1;
+  return {
+    ...attempt,
+    revision: seq,
+    events: [...attempt.events, { ...event, seq, id: `${attempt.id}:${seq}` }],
+  };
+}
+
+function matchesScenario(attempt: Attempt, scenario: Scenario) {
+  return attempt.scenarioId === scenario.id && attempt.scenarioVersion === scenario.version;
 }
 
 export function selectChoice(attempt: Attempt, scenario: Scenario, choiceId: string, now = Date.now()): Attempt | null {
-  if (attempt.status !== 'in_progress' || attempt.scenarioId !== scenario.id || attempt.scenarioVersion !== scenario.version) return null;
+  if (attempt.status !== 'in_progress' || !matchesScenario(attempt, scenario)) return null;
   const node = getNode(scenario, attempt.nodeId);
   const selected = getChoice(scenario, attempt.nodeId, choiceId);
   if (node?.kind !== 'choice' || !selected) return null;
-  const event: DecisionEvent = {
-    id: `${attempt.id}:${attempt.nodeId}:${selected.id}`, nodeId: attempt.nodeId,
-    choiceId: selected.id, kind: 'choice', skills: selected.skills, safety: selected.safety, at: now,
-  };
-  if (attempt.events.some((item) => item.id === event.id)) return null;
-  return withEvent({ ...attempt, nodeId: selected.nextId }, event);
+  return withEvent({ ...attempt, nodeId: selected.nextId }, {
+    nodeId: attempt.nodeId, choiceId: selected.id, kind: 'choice',
+    skills: selected.skills, safety: selected.safety, at: now,
+  });
 }
 
-export function retryChoice(attempt: Attempt, scenario: Scenario): Attempt | null {
-  if (attempt.status !== 'in_progress') return null;
+export function retryChoice(attempt: Attempt, scenario: Scenario, now = Date.now()): Attempt | null {
+  if (attempt.status !== 'in_progress' || !matchesScenario(attempt, scenario)) return null;
   const node = getNode(scenario, attempt.nodeId);
   if (node?.kind !== 'feedback' || !node.retry) return null;
   const parent = scenario.nodes.find((item) => item.kind === 'choice' && item.choices.some((choice) => choice.nextId === node.id));
-  return parent ? { ...attempt, nodeId: parent.id } : null;
+  if (!parent) return null;
+  return withEvent({ ...attempt, nodeId: parent.id }, {
+    nodeId: node.id, choiceId: node.choiceId, kind: 'retry', skills: [], at: now,
+  });
+}
+
+export function advanceToSafeAction(attempt: Attempt, scenario: Scenario): Attempt | null {
+  if (attempt.status !== 'in_progress' || !matchesScenario(attempt, scenario)) return null;
+  const node = getNode(scenario, attempt.nodeId);
+  if (node?.kind !== 'feedback' || node.retry) return null;
+  return { ...attempt, nodeId: node.safeActionId };
+}
+
+function relatedChoiceEventId(attempt: Attempt, scenario: Scenario, safeActionId: string) {
+  return [...attempt.events].reverse().find((event) => {
+    if (event.kind !== 'choice' || !event.choiceId) return false;
+    const node = getNode(scenario, event.nodeId);
+    const choice = node?.kind === 'choice' ? node.choices.find((item) => item.id === event.choiceId) : undefined;
+    const feedback = choice ? getNode(scenario, choice.nextId) : undefined;
+    return feedback?.kind === 'feedback' && feedback.safeActionId === safeActionId;
+  })?.id;
 }
 
 export function completeSafeAction(attempt: Attempt, scenario: Scenario, now = Date.now()): Attempt | null {
-  if (attempt.status !== 'in_progress' || attempt.scenarioId !== scenario.id || attempt.scenarioVersion !== scenario.version) return null;
+  if (attempt.status !== 'in_progress' || !matchesScenario(attempt, scenario)) return null;
   const node = getNode(scenario, attempt.nodeId);
   if (node?.kind !== 'safeAction') return null;
-  const event: DecisionEvent = {
-    id: `${attempt.id}:${node.id}:safe_action`, nodeId: node.id, kind: 'safe_action', skills: node.skills, at: now,
-  };
-  if (attempt.events.some((item) => item.id === event.id)) return null;
-  const next = withEvent({ ...attempt, nodeId: node.nextId }, event);
+  const next = withEvent({ ...attempt, nodeId: node.nextId }, {
+    nodeId: node.id, kind: 'safe_action', skills: node.skills,
+    relatedChoiceEventId: relatedChoiceEventId(attempt, scenario, node.id), at: now,
+  });
   const nextNode = getNode(scenario, node.nextId);
   if (nextNode?.kind === 'summary') return { ...next, status: 'completed', completedAt: now };
   return next;
@@ -49,12 +81,11 @@ export function completeSafeAction(attempt: Attempt, scenario: Scenario, now = D
 
 export function abandonAttempt(attempt: Attempt, now = Date.now(), exitReason: 'left' | 'skipped' | 'replaced' = 'left'): Attempt {
   if (attempt.status !== 'in_progress') return attempt;
-  return {
-    ...attempt, status: 'abandoned', exitReason,
-    events: [...attempt.events, {
-      id: `${attempt.id}:${attempt.nodeId}:skip`, nodeId: attempt.nodeId, kind: 'skip', skills: [], at: now,
-    }],
-  };
+  const abandoned: Attempt = { ...attempt, status: 'abandoned', exitReason };
+  if (exitReason !== 'skipped') return abandoned;
+  return withEvent(abandoned, {
+    nodeId: attempt.nodeId, kind: 'skip', skills: [], at: now,
+  });
 }
 
 export function currentChoiceFeedback(attempt: Attempt, scenario: Scenario) {

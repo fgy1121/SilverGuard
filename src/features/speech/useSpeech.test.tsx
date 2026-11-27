@@ -1,6 +1,37 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectSpeechCapability, useSpeech } from './useSpeech';
+
+class MockUtterance {
+  text: string;
+  lang = '';
+  rate = 1;
+  voice: SpeechSynthesisVoice | null = null;
+  onstart: ((event: SpeechSynthesisEvent) => void) | null = null;
+  onend: ((event: SpeechSynthesisEvent) => void) | null = null;
+  onerror: ((event: SpeechSynthesisErrorEvent) => void) | null = null;
+  constructor(text: string) { this.text = text; }
+}
+
+function mockSpeech(voices: Partial<SpeechSynthesisVoice>[] = [{ lang: 'zh-CN', localService: true }]) {
+  let current: MockUtterance | null = null;
+  const synth = {
+    paused: false,
+    getVoices: () => voices as SpeechSynthesisVoice[],
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    cancel: vi.fn(() => { synth.paused = false; }),
+    pause: vi.fn(() => { synth.paused = true; }),
+    resume: vi.fn(() => { synth.paused = false; }),
+    speak: vi.fn((utterance: MockUtterance) => {
+      current = utterance;
+      utterance.onstart?.(new Event('start') as SpeechSynthesisEvent);
+    }),
+  };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
+  return { synth, current: () => current };
+}
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,25 +44,61 @@ describe('U12 speech capability and lifecycle', () => {
   });
 
   it('detects no Chinese voice separately from API support', () => {
-    vi.stubGlobal('speechSynthesis', { getVoices: () => [{ lang: 'en-US', localService: true }], addEventListener: vi.fn(), removeEventListener: vi.fn(), cancel: vi.fn(), speak: vi.fn() });
+    mockSpeech([{ lang: 'en-US', localService: true }]);
     const capability = detectSpeechCapability();
     expect(capability.supported).toBe(true);
     expect(capability.hasChinese).toBe(false);
   });
 
   it('warns when only network Chinese voices are available', () => {
-    vi.stubGlobal('speechSynthesis', { getVoices: () => [{ lang: 'zh-CN', localService: false }], addEventListener: vi.fn(), removeEventListener: vi.fn(), cancel: vi.fn(), speak: vi.fn() });
+    mockSpeech([{ lang: 'zh-CN', localService: false }]);
     expect(detectSpeechCapability().mayUseNetwork).toBe(true);
   });
 
   it('cancels speech on unmount and when text changes', () => {
-    const cancel = vi.fn();
-    vi.stubGlobal('speechSynthesis', { getVoices: () => [], addEventListener: vi.fn(), removeEventListener: vi.fn(), cancel, speak: vi.fn() });
+    const { synth } = mockSpeech();
     const { rerender, unmount } = renderHook(({ text }) => useSpeech(text, 0.9), { initialProps: { text: '第一页' } });
-    cancel.mockClear();
+    synth.cancel.mockClear();
     rerender({ text: '第二页' });
-    expect(cancel).toHaveBeenCalled();
+    expect(synth.cancel).toHaveBeenCalled();
     unmount();
-    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(synth.cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports speak, pause, resume and stop state transitions', () => {
+    const { synth } = mockSpeech();
+    const { result } = renderHook(() => useSpeech('朗读内容', 0.9));
+    act(() => result.current.speak());
+    expect(result.current.status).toBe('speaking');
+    expect(synth.speak).toHaveBeenCalledOnce();
+    act(() => result.current.pause());
+    expect(result.current.status).toBe('paused');
+    expect(synth.pause).toHaveBeenCalledOnce();
+    act(() => result.current.resume());
+    expect(result.current.status).toBe('speaking');
+    expect(synth.resume).toHaveBeenCalledOnce();
+    act(() => result.current.stop());
+    expect(result.current.status).toBe('idle');
+    expect(synth.cancel).toHaveBeenCalled();
+  });
+
+  it('ignores stale callbacks after the page text changes', () => {
+    const { current } = mockSpeech();
+    const { result, rerender } = renderHook(({ text }) => useSpeech(text, 0.9), { initialProps: { text: '第一页' } });
+    act(() => result.current.speak());
+    const stale = current();
+    rerender({ text: '第二页' });
+    act(() => stale?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    expect(result.current.status).toBe('idle');
+    expect(result.current.message).toBe('');
+  });
+
+  it('keeps text available when speech synthesis fails', () => {
+    const { current } = mockSpeech();
+    const { result } = renderHook(() => useSpeech('朗读内容', 0.9));
+    act(() => result.current.speak());
+    act(() => current()?.onerror?.({ error: 'synthesis-failed' } as SpeechSynthesisErrorEvent));
+    expect(result.current.status).toBe('error');
+    expect(result.current.message).toContain('练习不受影响');
   });
 });

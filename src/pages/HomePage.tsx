@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, HeartHandshake, LockKeyhole, MessageCircleQue
 import { Link, useNavigate } from 'react-router-dom';
 import { Page } from '../components/Page';
 import { SpeechButton } from '../components/SpeechButton';
+import { ScenarioLink } from '../components/ScenarioLink';
 import { useApp } from '../app/useApp';
 import { SCENARIOS } from '../content/scenarios';
 import { recommendScenario } from '../core/review/review';
@@ -10,11 +11,12 @@ import { recommendScenario } from '../core/review/review';
 const themeIcons = [MessageCircleQuestion, ShieldAlert, WalletCards, Pill];
 
 export function HomePage() {
-  const { activeAttempt, attempts, preferences, startScenario } = useApp();
+  const { activeAttempt, attempts, preferences, startScenario, storageMode } = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
-  const completed = attempts.filter((attempt) => attempt.status === 'completed').length;
+  const completedAttempts = attempts.filter((attempt) => attempt.status === 'completed').length;
+  const completedScenarios = new Set(attempts.filter((attempt) => attempt.status === 'completed').map((attempt) => attempt.scenarioId)).size;
   const recommendation = recommendScenario(attempts);
   const start = async () => {
     setBusy(true); setError('');
@@ -28,7 +30,7 @@ export function HomePage() {
   return <Page title="今天，练一练防骗本领">
     <section className="hero card" aria-labelledby="hero-title">
       <div className="hero-copy">
-        <span className="safety-label"><LockKeyhole aria-hidden="true" /> 安全模拟 · 本机保存</span>
+        <span className="safety-label"><LockKeyhole aria-hidden="true" /> 安全模拟 · {storageMode === 'persistent' ? '本机保存' : '临时练习'}</span>
         <h2 id="hero-title">让第一次遇见诈骗，<br />发生在安全的练习里。</h2>
         <p>遇到可疑请求时，练习暂停、拒绝、核实和求助。选错也没关系，可以再次尝试。</p>
         <button className="button button-primary button-hero" type="button" onClick={start} disabled={busy}>
@@ -43,16 +45,16 @@ export function HomePage() {
       </div>
     </section>
 
-    {completed > 0 && <p className="record-strip" role="status">已真实完成 {completed} 个情景。记录仅保存在当前浏览器。</p>}
+    {(completedAttempts > 0 || completedScenarios > 0) && <p className="record-strip" role="status">已真实完成 {completedAttempts} 次练习，涉及 {completedScenarios} 个不同情景。记录仅保存在当前浏览器。</p>}
 
     <section aria-labelledby="themes-title">
-      <div className="section-heading"><h2 id="themes-title">常见情景</h2><Link to="/scenarios" className="text-link">查看全部 8 个 <ArrowRight aria-hidden="true" /></Link></div>
+      <div className="section-heading"><h2 id="themes-title">常见情景</h2><Link to="/scenarios" className="text-link">查看全部 {SCENARIOS.length} 个 <ArrowRight aria-hidden="true" /></Link></div>
       <div className="theme-grid">
         {SCENARIOS.slice(0, 4).map((scenario, index) => {
           const Icon = themeIcons[index];
-          return <Link className="theme-card card" to={`/practice/${scenario.id}?new=1`} key={scenario.id}>
+          return <ScenarioLink className="theme-card card" to={`/practice/${scenario.id}?new=1`} scenarioId={scenario.id} key={scenario.id}>
             <Icon aria-hidden="true" /><span>{scenario.theme}</span><small>{scenario.title}</small><ArrowRight aria-hidden="true" />
-          </Link>;
+          </ScenarioLink>;
         })}
       </div>
     </section>

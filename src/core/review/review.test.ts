@@ -1,21 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS, getNode } from '../../content/scenarios';
-import { beginAttempt, completeSafeAction, selectChoice } from '../training/engine';
-import { getSkillStates, recommendScenario } from './review';
+import { beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../training/engine';
+import { getCorrectionCount, getRecentDailyCompletions, getSkillStates, recommendScenario } from './review';
 import type { Attempt, Scenario } from '../types';
 
+let testTime = 1_000;
 function complete(scenario: Scenario, skill = 'protectSecrets', unsafe = false, id = `${scenario.id}-${Math.random()}`): Attempt {
-  let attempt = beginAttempt(scenario, Date.now(), id);
+  const now = () => ++testTime;
+  let attempt = beginAttempt(scenario, now(), id);
   let guard = 0;
+  let firstErrorHandled = false;
   while (attempt.status === 'in_progress' && guard++ < 20) {
     const node = getNode(scenario, attempt.nodeId)!;
     if (node.kind === 'choice') {
-      const selected = unsafe && guard === 1
-        ? node.choices.find((item) => item.safety === 'needs_review')!
-        : node.choices.find((item) => item.safety === 'protective' && item.skills.includes(skill as never)) ?? node.choices.find((item) => item.safety === 'protective') ?? node.choices.find((item) => item.safety === 'uncertain')!;
-      attempt = selectChoice(attempt, scenario, selected.id)!;
-      if (unsafe && guard === 1) attempt = { ...attempt, nodeId: node.id };
-    } else if (node.kind === 'safeAction') attempt = completeSafeAction(attempt, scenario)!;
+      if (unsafe && !firstErrorHandled) {
+        const selected = node.choices.find((item) => item.safety === 'needs_review')!;
+        attempt = selectChoice(attempt, scenario, selected.id, now())!;
+        const feedback = getNode(scenario, attempt.nodeId)!;
+        if (feedback.kind === 'feedback' && feedback.retry) {
+          attempt = retryChoice(attempt, scenario, now())!;
+          firstErrorHandled = true;
+        }
+        continue;
+      }
+      const selected = node.choices.find((item) => item.safety === 'protective' && item.skills.includes(skill as never)) ?? node.choices.find((item) => item.safety === 'protective') ?? node.choices.find((item) => item.safety === 'uncertain')!;
+      attempt = selectChoice(attempt, scenario, selected.id, now())!;
+    } else if (node.kind === 'safeAction') attempt = completeSafeAction(attempt, scenario, now())!;
     else if (node.kind === 'feedback' && !node.retry) attempt = { ...attempt, nodeId: node.safeActionId };
   }
   return attempt;
@@ -31,9 +41,9 @@ describe('U07/U08 review recommendation', () => {
   it('matches review skills and uses deterministic ordering', () => {
     const attempts = [complete(SCENARIOS[0], 'protectSecrets', true, 'a'), complete(SCENARIOS[1], 'rejectRemoteAccess', true, 'b')];
     const first = recommendScenario(attempts);
-    expect(first.scenario.skills).toContain('protectSecrets');
+    expect(first.scenario.skills).toContain('rejectRemoteAccess');
     expect(recommendScenario([...attempts].reverse()).scenario.id).toBe(first.scenario.id);
-    expect(first.reason).toContain('验证码');
+    expect(first.reason).toContain('屏幕共享');
   });
 
   it('does not count repeated scenarios as cross-scenario evidence', () => {
@@ -53,6 +63,46 @@ describe('U07/U08 review recommendation', () => {
     expect(getSkillStates(attempts).protectSecrets.status).toBe('review');
   });
 
+  it('clears review only after independent evidence in two scenarios, then reopens on a new error', () => {
+    let attempt = beginAttempt(SCENARIOS[0], 100, 'error');
+    attempt = selectChoice(attempt, SCENARIOS[0], 's01-b', 101)!;
+    attempt = retryChoice(attempt, SCENARIOS[0], 102)!;
+    const node = getNode(SCENARIOS[0], attempt.nodeId)!;
+    if (node.kind !== 'choice') throw new Error('expected retry choice');
+    attempt = selectChoice(attempt, SCENARIOS[0], node.choices.find((item) => item.safety === 'protective')!.id, 103)!;
+    while (attempt.status === 'in_progress') {
+      const current = getNode(SCENARIOS[0], attempt.nodeId)!;
+      if (current.kind === 'safeAction') attempt = completeSafeAction(attempt, SCENARIOS[0], 104)!;
+      else if (current.kind === 'feedback' && !current.retry) attempt = { ...attempt, nodeId: current.safeActionId };
+      else if (current.kind === 'choice') {
+        const protective = current.choices.find((item) => item.safety === 'protective')!;
+        attempt = selectChoice(attempt, SCENARIOS[0], protective.id, 105)!;
+      }
+    }
+    const corrected = getSkillStates([attempt]).protectSecrets;
+    expect(corrected.status).toBe('review');
+    expect(corrected.evidenceScenarioIds).toEqual([]);
+
+    const firstCross = complete(SCENARIOS[6], 'protectSecrets', false, 'cross-one');
+    expect(getSkillStates([attempt, firstCross]).protectSecrets.status).toBe('review');
+    const secondCross = complete(SCENARIOS[0], 'protectSecrets', false, 'cross-two');
+    const resolved = getSkillStates([attempt, firstCross, secondCross]).protectSecrets;
+    expect(resolved.status).toBe('multi_scenario');
+    expect(resolved.reviewCount).toBe(0);
+    expect(resolved.totalErrorCount).toBe(1);
+
+    const newError = complete(SCENARIOS[0], 'protectSecrets', true, 'new-error');
+    expect(getSkillStates([attempt, firstCross, secondCross, newError]).protectSecrets.status).toBe('review');
+  });
+
+  it('does not treat an unrelated safe-action skill label as linked evidence', () => {
+    const attempt = complete(SCENARIOS[7], 'verifyIdentity', false, 'linked');
+    const safeIndex = attempt.events.findIndex((event) => event.kind === 'safe_action');
+    attempt.events[safeIndex] = { ...attempt.events[safeIndex], skills: ['seekHelp'] };
+    expect(getSkillStates([attempt]).verifyIdentity.status).toBe('unpracticed');
+    expect(getSkillStates([attempt]).seekHelp.status).toBe('review');
+  });
+
   it('skipped and abandoned attempts do not count as completion', () => {
     const active = beginAttempt(SCENARIOS[0], 1, 'skip');
     expect(getSkillStates([{ ...active, status: 'abandoned' }]).protectSecrets.status).toBe('unpracticed');
@@ -70,5 +120,25 @@ describe('U09 mode isolation', () => {
   it('ignores non-learning history even if old data contains another mode', () => {
     const demo = { ...complete(SCENARIOS[0]), mode: 'demo' } as unknown as Attempt;
     expect(getSkillStates([demo]).protectSecrets.status).toBe('unpracticed');
+  });
+});
+
+describe('learning growth summaries', () => {
+  it('counts only independent completions on each local calendar day', () => {
+    const today = new Date(2026, 10, 27, 12).getTime();
+    const yesterday = new Date(2026, 10, 26, 12).getTime();
+    const first = { ...complete(SCENARIOS[0]), startedAt: yesterday, completedAt: yesterday };
+    const second = { ...complete(SCENARIOS[1]), startedAt: today, completedAt: today };
+    const family = { ...complete(SCENARIOS[2]), mode: 'family' as const, startedAt: today, completedAt: today };
+    const daily = getRecentDailyCompletions([first, second, family], today);
+    expect(daily).toHaveLength(7);
+    expect(daily.at(-2)?.count).toBe(1);
+    expect(daily.at(-1)?.count).toBe(1);
+    expect(daily.reduce((total, item) => total + item.count, 0)).toBe(2);
+  });
+
+  it('keeps correction choices separate from first choices', () => {
+    expect(getCorrectionCount(complete(SCENARIOS[0], 'protectSecrets', false))).toBe(0);
+    expect(getCorrectionCount(complete(SCENARIOS[0], 'protectSecrets', true))).toBe(1);
   });
 });

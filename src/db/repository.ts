@@ -1,8 +1,26 @@
-import type { SilverGuardDB, Snapshot } from './schema';
+import type { SilverGuardDB, Snapshot, StoredAttempt } from './schema';
 import { fallbackPreferences, parseAttempt, parsePreferences } from './schema';
 import type { Attempt, Preferences } from '../core/types';
 
 type Transform = (attempt: Attempt) => Attempt | null;
+export type MutationResult =
+  | { status: 'saved'; attempt: Attempt }
+  | { status: 'conflict' };
+
+function parseWritableAttempt(value: unknown): Attempt {
+  const stored = value as Partial<StoredAttempt> | null;
+  if (!stored || stored.scenarioSnapshot == null || stored.legacyRaw !== undefined) {
+    throw new Error('New attempts require a scenarioSnapshot and cannot contain legacyRaw');
+  }
+  return parseAttempt(value);
+}
+
+function quarantineId(value: unknown, index: number): string {
+  if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'string' && value.id) {
+    return value.id;
+  }
+  return `invalid-attempt-${index}`;
+}
 
 export class Repository {
   private channel: BroadcastChannel | null = null;
@@ -23,70 +41,194 @@ export class Repository {
   }
 
   async load(): Promise<Snapshot> {
-    const [attempts, preferences, active] = await Promise.all([
-      this.db.attempts.orderBy('startedAt').toArray(),
-      this.db.preferences.get('user'),
-      this.db.meta.get('activeAttempt'),
-    ]);
-    let activeAttempt: Attempt | null = null;
-    if (active) {
-      const candidate = attempts.find((attempt) => attempt.id === active.value);
-      if (candidate?.status === 'in_progress') activeAttempt = parseAttempt(candidate);
-      else await this.db.meta.delete('activeAttempt');
-    }
-    return {
-      attempts: attempts.map(parseAttempt).sort((a, b) => a.startedAt - b.startedAt),
-      preferences: preferences ? parsePreferences(preferences) : fallbackPreferences(),
-      activeAttempt,
-    };
+    let pointerChanged = false;
+    const snapshot = await this.db.transaction(
+      'rw',
+      [this.db.attempts, this.db.preferences, this.db.meta],
+      async (): Promise<Snapshot> => {
+        const [records, preferences, active] = await Promise.all([
+          this.db.attempts.toArray(),
+          this.db.preferences.get('user'),
+          this.db.meta.get('activeAttempt'),
+        ]);
+        const quarantinedIds: string[] = [];
+        const attempts: Attempt[] = [];
+        const validById = new Map<string, Attempt>();
+        const rawById = new Map<string, StoredAttempt>();
+
+        records.forEach((record, index) => {
+          const id = quarantineId(record, index);
+          if (typeof record?.id === 'string') rawById.set(record.id, record);
+          try {
+            const attempt = parseAttempt(record);
+            attempts.push(attempt);
+            validById.set(attempt.id, attempt);
+          } catch {
+            quarantinedIds.push(id);
+          }
+        });
+
+        let activeAttempt: Attempt | null = null;
+        if (active) {
+          const target = validById.get(active.value);
+          if (!rawById.has(active.value)) {
+            await this.db.meta.delete('activeAttempt');
+            pointerChanged = true;
+          } else if (target && target.status !== 'in_progress') {
+            await this.db.meta.delete('activeAttempt');
+            pointerChanged = true;
+          } else if (target) {
+            activeAttempt = target;
+          }
+          // A corrupt target is deliberately retained. Its id is already quarantined.
+        }
+
+        let parsedPreferences = fallbackPreferences();
+        if (preferences) {
+          try {
+            parsedPreferences = parsePreferences(preferences.value);
+          } catch {
+            quarantinedIds.push(`preferences:${preferences.key}`);
+          }
+        }
+
+        attempts.sort((left, right) => left.startedAt - right.startedAt);
+        return { attempts, preferences: parsedPreferences, activeAttempt, quarantinedIds };
+      },
+    );
+    if (pointerChanged) this.channel?.postMessage('changed');
+    return snapshot;
   }
 
   async savePreferences(preferences: Preferences): Promise<void> {
     const valid = parsePreferences(preferences);
-    await this.db.preferences.put(valid, 'user');
+    await this.db.preferences.put({ key: 'user', value: valid });
     this.channel?.postMessage('changed');
   }
 
   async start(attempt: Attempt): Promise<void> {
-    const valid = parseAttempt(attempt);
-    await this.db.transaction('rw', this.db.attempts, this.db.meta, async () => {
-      const active = await this.db.meta.get('activeAttempt');
-      if (active) {
-        const current = await this.db.attempts.get(active.value);
-        if (current?.status === 'in_progress') throw new Error('已有未完成的练习');
-      }
-      await this.db.attempts.put(valid);
-      await this.db.meta.put({ key: 'activeAttempt', value: valid.id });
-    });
-    this.channel?.postMessage('changed');
+    const result = await this.replaceActive(null, attempt);
+    if (result.status === 'conflict') throw new Error('已有未完成的练习');
   }
 
-  async mutateActive(expectedId: string, transform: Transform): Promise<Attempt | null> {
-    let changed: Attempt | null = null;
-    await this.db.transaction('rw', this.db.attempts, this.db.meta, async () => {
-      const active = await this.db.meta.get('activeAttempt');
-      if (active?.value !== expectedId) return;
-      const current = await this.db.attempts.get(expectedId);
-      if (!current || current.status !== 'in_progress') return;
-      const next = transform(parseAttempt(current));
-      if (!next) return;
-      const valid = parseAttempt(next);
-      await this.db.attempts.put(valid);
-      changed = valid;
-      if (valid.status !== 'in_progress') await this.db.meta.delete('activeAttempt');
-    });
-    if (changed) this.channel?.postMessage('changed');
-    return changed;
+  async replaceActive(expected: Attempt | null, next: Attempt): Promise<MutationResult> {
+    const validNext = parseWritableAttempt(next);
+    if (validNext.status !== 'in_progress') throw new Error('Replacement attempt must be in progress');
+
+    const result = await this.db.transaction(
+      'rw',
+      [this.db.attempts, this.db.meta],
+      async (): Promise<MutationResult> => {
+        const active = await this.db.meta.get('activeAttempt');
+        let current: Attempt | null = null;
+        if (!expected) {
+          if (active) return { status: 'conflict' };
+        } else {
+          if (active?.value !== expected.id) return { status: 'conflict' };
+          const raw = await this.db.attempts.get(expected.id);
+          if (!raw) return { status: 'conflict' };
+          try {
+            current = parseAttempt(raw);
+          } catch {
+            return { status: 'conflict' };
+          }
+          if (current.status !== 'in_progress' || current.revision !== expected.revision) {
+            return { status: 'conflict' };
+          }
+          if (validNext.id === current.id) return { status: 'conflict' };
+        }
+
+        if (await this.db.attempts.get(validNext.id)) return { status: 'conflict' };
+        if (current) {
+          const abandoned = parseAttempt({
+            ...current,
+            status: 'abandoned',
+            exitReason: 'replaced',
+            completedAt: undefined,
+          });
+          await this.db.attempts.put(abandoned as StoredAttempt);
+        }
+        await this.db.attempts.put(validNext as StoredAttempt);
+        await this.db.meta.put({ key: 'activeAttempt', value: validNext.id });
+        return { status: 'saved', attempt: validNext };
+      },
+    );
+    if (result.status === 'saved') this.channel?.postMessage('changed');
+    return result;
   }
 
-  async finishActive(expectedId: string, transform: Transform): Promise<Attempt | null> {
-    return this.mutateActive(expectedId, transform);
+  async mutateActive(expected: Attempt, transform: Transform): Promise<MutationResult> {
+    const result = await this.db.transaction(
+      'rw',
+      [this.db.attempts, this.db.meta],
+      () => this.applyMutation(expected, transform),
+    );
+    if (result.status === 'saved') this.channel?.postMessage('changed');
+    return result;
+  }
+
+  async finishActive(expected: Attempt, transform: Transform): Promise<MutationResult>;
+  async finishActive(expectedId: string, transform: Transform): Promise<Attempt | null>;
+  async finishActive(
+    expected: Attempt | string,
+    transform: Transform,
+  ): Promise<MutationResult | Attempt | null> {
+    if (typeof expected !== 'string') return this.mutateActive(expected, transform);
+
+    const result = await this.db.transaction(
+      'rw',
+      [this.db.attempts, this.db.meta],
+      async (): Promise<MutationResult> => {
+        const active = await this.db.meta.get('activeAttempt');
+        if (active?.value !== expected) return { status: 'conflict' };
+        const raw = await this.db.attempts.get(expected);
+        if (!raw) return { status: 'conflict' };
+        let current: Attempt;
+        try {
+          current = parseAttempt(raw);
+        } catch {
+          return { status: 'conflict' };
+        }
+        return this.applyMutation(current, transform);
+      },
+    );
+    if (result.status === 'saved') this.channel?.postMessage('changed');
+    return result.status === 'saved' ? result.attempt : null;
+  }
+
+  private async applyMutation(expected: Attempt, transform: Transform): Promise<MutationResult> {
+    const active = await this.db.meta.get('activeAttempt');
+    if (active?.value !== expected.id) return { status: 'conflict' };
+    const raw = await this.db.attempts.get(expected.id);
+    if (!raw || raw.status !== 'in_progress') return { status: 'conflict' };
+
+    let current: Attempt;
+    try {
+      current = parseAttempt(raw);
+    } catch {
+      return { status: 'conflict' };
+    }
+    if (current.revision !== expected.revision) return { status: 'conflict' };
+
+    const transformed = transform(current);
+    if (!transformed) return { status: 'conflict' };
+    if (transformed.id !== current.id) throw new Error('A mutation cannot change the attempt id');
+    const next = parseWritableAttempt(transformed);
+    await this.db.attempts.put(next as StoredAttempt);
+    if (next.status !== 'in_progress') await this.db.meta.delete('activeAttempt');
+    return { status: 'saved', attempt: next };
   }
 
   async clear(): Promise<void> {
-    await this.db.transaction('rw', this.db.attempts, this.db.preferences, this.db.meta, async () => {
-      await Promise.all([this.db.attempts.clear(), this.db.preferences.clear(), this.db.meta.clear()]);
-    });
+    await this.db.transaction(
+      'rw',
+      [this.db.attempts, this.db.preferences, this.db.meta],
+      async () => {
+        await this.db.attempts.clear();
+        await this.db.preferences.clear();
+        await this.db.meta.clear();
+      },
+    );
     this.channel?.postMessage('changed');
   }
 

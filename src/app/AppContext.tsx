@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppContext, type Snapshot } from './app-context';
+import { AppContext, type SaveResult, type Snapshot, type StorageMode } from './app-context';
 import { Repository } from '../db/repository';
 import { SilverGuardDB, fallbackPreferences } from '../db/schema';
-import { DEFAULT_PREFERENCES, type Preferences } from '../core/types';
-import { abandonAttempt, beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../core/training/engine';
+import { DEFAULT_PREFERENCES, type Attempt, type Preferences } from '../core/types';
+import { abandonAttempt, advanceToSafeAction as advanceAttemptToSafeAction, beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../core/training/engine';
 import { getScenario } from '../content/scenarios';
 
-
-const EMPTY: Snapshot = { attempts: [], preferences: DEFAULT_PREFERENCES, activeAttempt: null };
+const EMPTY: Snapshot = { attempts: [], preferences: DEFAULT_PREFERENCES, activeAttempt: null, quarantinedIds: [] };
+const CONFLICT_MESSAGE = '另一个标签页刚更新了练习。已重新读取最新状态，请确认后再操作。';
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const repository = useRef<Repository | null>(null);
   const snapshotRef = useRef<Snapshot>(EMPTY);
+  const modeRef = useRef<StorageMode>('persistent');
   const busy = useRef(false);
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
   const [ready, setReady] = useState(false);
-  const [storageAvailable, setStorageAvailable] = useState(true);
+  const [storageMode, setStorageMode] = useState<StorageMode>('persistent');
   const [storageMessage, setStorageMessage] = useState('');
 
   const apply = useCallback((next: Snapshot) => {
@@ -23,29 +24,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSnapshot(next);
   }, []);
 
+  const enterTemporary = useCallback((message: string) => {
+    modeRef.current = 'temporary';
+    setStorageMode('temporary');
+    setStorageMessage(message);
+  }, []);
+
   const reload = useCallback(async () => {
-    if (!repository.current || !storageAvailable) return;
+    if (!repository.current || modeRef.current === 'temporary') return;
     try {
-      apply(await repository.current.load());
+      const loaded = await repository.current.load();
+      apply(loaded);
+      setStorageMessage(loaded.quarantinedIds.length
+        ? `已隔离 ${loaded.quarantinedIds.length} 条无法识别的本机记录，未删除原记录。`
+        : '');
     } catch {
-      setStorageAvailable(false);
-      setStorageMessage('本地存储暂时不可用。可以在当前页面练习，但刷新后记录不会保留。');
+      enterTemporary('读取本机记录没有成功。当前页面仍可练习，但刷新后不会保留临时操作。');
     }
-  }, [apply, storageAvailable]);
+  }, [apply, enterTemporary]);
 
   useEffect(() => {
-    const db = new SilverGuardDB();
-    const repo = new Repository(db);
+    const repo = new Repository(new SilverGuardDB());
     repository.current = repo;
     let cancelled = false;
-    repo.load().then((value) => {
-      if (!cancelled) { apply(value); setReady(true); }
+    void repo.load().then((value) => {
+      if (cancelled) return;
+      apply(value);
+      setStorageMessage(value.quarantinedIds.length
+        ? `已隔离 ${value.quarantinedIds.length} 条无法识别的本机记录，未删除原记录。`
+        : '');
     }).catch(() => {
-      if (!cancelled) {
-        setStorageAvailable(false);
-        setStorageMessage('浏览器无法使用本地存储。仍可临时练习，但不会保存，也不会显示保存成功。');
-        setReady(true);
-      }
+      if (!cancelled) enterTemporary('浏览器暂时无法使用本地存储。仍可临时练习，但不会保存，也不会显示保存成功。');
+    }).finally(() => {
+      if (!cancelled) setReady(true);
     });
     const unsubscribe = repo.subscribe(() => { void reload(); });
     return () => {
@@ -54,129 +65,166 @@ export function AppProvider({ children }: { children: ReactNode }) {
       repo.close();
       repository.current = null;
     };
-  }, [apply, reload]);
+  }, [apply, enterTemporary, reload]);
 
-  const run = useCallback(async <T,>(operation: () => Promise<T>, memoryFallback: () => T): Promise<T> => {
+  const replaceInMemory = useCallback((next: Attempt) => {
+    const current = snapshotRef.current;
+    const previous = current.activeAttempt;
+    const attempts = previous
+      ? [...current.attempts.filter((item) => item.id !== previous.id), abandonAttempt(previous, Date.now(), 'replaced')]
+      : current.attempts;
+    apply({ ...current, attempts: [...attempts, next], activeAttempt: next });
+  }, [apply]);
+
+  const commitAttempt = useCallback((next: Attempt) => {
+    const current = snapshotRef.current;
+    apply({
+      ...current,
+      attempts: current.attempts.map((item) => item.id === next.id ? next : item),
+      activeAttempt: next.status === 'in_progress' ? next : null,
+    });
+  }, [apply]);
+
+  const assertIdle = () => {
     if (busy.current) throw new Error('正在保存，请稍候');
     busy.current = true;
+  };
+
+  const startScenario = useCallback(async (scenarioId: string) => {
+    const scenario = getScenario(scenarioId);
+    if (!scenario) throw new Error('找不到这个情景');
+    const current = snapshotRef.current;
+    const previous = current.activeAttempt;
+    if (previous?.scenarioId === scenarioId && previous.scenarioVersion === scenario.version) return previous;
+    assertIdle();
     try {
-      return await operation();
-    } catch {
-      const next = memoryFallback();
-      apply({ ...snapshotRef.current, ...next });
-      setStorageAvailable(false);
-      setStorageMessage('保存没有成功。本次练习只在当前页面保留；刷新前可继续，但不会声称已保存。');
-      return memoryResult(next);
+      if (modeRef.current === 'temporary') {
+        const next = beginAttempt(scenario, Date.now(), undefined, current.preferences.familyMode ? 'family' : 'learning');
+        replaceInMemory(next);
+        return next;
+      }
+      const next = beginAttempt(scenario, Date.now(), undefined, current.preferences.familyMode ? 'family' : 'learning');
+      let result;
+      try {
+        result = await repository.current!.replaceActive(previous, next);
+      } catch {
+        enterTemporary('开始练习没有保存成功。已切换为临时模式，刷新后不会保留本次练习。');
+        replaceInMemory(next);
+        return next;
+      }
+      if (result.status === 'conflict') {
+        await reload();
+        throw new Error(CONFLICT_MESSAGE);
+      }
+      const existing = snapshotRef.current;
+      apply({
+        ...existing,
+        attempts: previous
+          ? [...existing.attempts.filter((item) => item.id !== previous.id), abandonAttempt(previous, Date.now(), 'replaced'), result.attempt]
+          : [...existing.attempts, result.attempt],
+        activeAttempt: result.attempt,
+      });
+      return result.attempt;
+    } finally {
+      busy.current = false;
+    }
+  }, [apply, enterTemporary, reload, replaceInMemory]);
+
+  const mutate = useCallback(async (transform: (attempt: Attempt) => Attempt | null) => {
+    const active = snapshotRef.current.activeAttempt;
+    if (!active) throw new Error('没有进行中的练习');
+    assertIdle();
+    try {
+      if (modeRef.current === 'temporary') {
+        const scenario = getScenario(active.scenarioId);
+        const next = scenario ? transform(active) : null;
+        if (!next) throw new Error('当前练习状态已变化，请刷新后重试。');
+        commitAttempt(next);
+        return;
+      }
+      let result;
+      try {
+        result = await repository.current!.mutateActive(active, transform);
+      } catch {
+        enterTemporary('本次操作没有保存成功。已切换为临时模式，刷新后不会保留临时操作。');
+        const scenario = getScenario(active.scenarioId);
+        const next = scenario ? transform(active) : null;
+        if (!next) throw new Error('当前练习状态已变化，请刷新后重试。');
+        commitAttempt(next);
+        return;
+      }
+      if (result.status === 'conflict') {
+        await reload();
+        throw new Error(CONFLICT_MESSAGE);
+      }
+      commitAttempt(result.attempt);
+    } finally {
+      busy.current = false;
+    }
+  }, [commitAttempt, enterTemporary, reload]);
+
+  const choose = useCallback((choiceId: string) => mutate((attempt) => {
+    const scenario = getScenario(attempt.scenarioId);
+    return scenario ? selectChoice(attempt, scenario, choiceId) : null;
+  }), [mutate]);
+
+  const advanceToSafeAction = useCallback(() => mutate((attempt) => {
+    const scenario = getScenario(attempt.scenarioId);
+    return scenario ? advanceAttemptToSafeAction(attempt, scenario) : null;
+  }), [mutate]);
+
+  const performSafeAction = useCallback(() => mutate((attempt) => {
+    const scenario = getScenario(attempt.scenarioId);
+    return scenario ? completeSafeAction(attempt, scenario) : null;
+  }), [mutate]);
+
+  const retry = useCallback(() => mutate((attempt) => {
+    const scenario = getScenario(attempt.scenarioId);
+    return scenario ? retryChoice(attempt, scenario) : null;
+  }), [mutate]);
+
+  const skip = useCallback(() => mutate((attempt) => abandonAttempt(attempt, Date.now(), 'skipped')), [mutate]);
+
+  const updatePreferences = useCallback(async (preferences: Preferences): Promise<SaveResult> => {
+    assertIdle();
+    apply({ ...snapshotRef.current, preferences });
+    try {
+      if (modeRef.current === 'temporary') return 'temporary';
+      try {
+        await repository.current!.savePreferences(preferences);
+      } catch {
+        enterTemporary('设置没有保存成功。当前选择已临时应用，刷新后不会保留。');
+        return 'temporary';
+      }
+      return 'persisted';
+    } finally {
+      busy.current = false;
+    }
+  }, [apply, enterTemporary]);
+
+  const clearData = useCallback(async (): Promise<SaveResult> => {
+    assertIdle();
+    try {
+      if (modeRef.current === 'temporary') {
+        apply({ ...EMPTY, preferences: fallbackPreferences() });
+        return 'temporary';
+      }
+      await repository.current!.clear();
+      apply({ ...EMPTY, preferences: fallbackPreferences() });
+      setStorageMessage('');
+      return 'persisted';
+    } catch (error) {
+      setStorageMessage('删除没有成功，本机记录和设置保持不变。');
+      throw error;
     } finally {
       busy.current = false;
     }
   }, [apply]);
 
-  const memoryResult = <T,>(value: T) => value;
-
-  const startScenario = useCallback(async (scenarioId: string) => {
-    const scenario = getScenario(scenarioId);
-    if (!scenario) throw new Error('找不到这个情景');
-    return run(async () => {
-      const previous = snapshotRef.current.activeAttempt;
-      if (previous && previous.scenarioId === scenarioId && previous.scenarioVersion === scenario.version) return previous;
-      if (previous) {
-        await repository.current!.finishActive(previous.id, (attempt) => abandonAttempt(attempt, Date.now(), 'replaced'));
-      }
-      const attempt = beginAttempt(scenario);
-      await repository.current!.start(attempt);
-      const loaded = await repository.current!.load();
-      apply(loaded);
-      return loaded.activeAttempt ?? attempt;
-    }, () => {
-      const current = snapshotRef.current;
-      const previous = current.activeAttempt;
-      const attempts = previous ? [...current.attempts.filter((item) => item.id !== previous.id), abandonAttempt(previous, Date.now(), 'replaced')] : current.attempts;
-      const attempt = beginAttempt(scenario);
-      const next = { attempts: [...attempts, attempt], preferences: current.preferences, activeAttempt: attempt };
-      apply(next);
-      return attempt;
-    });
-  }, [apply, run]);
-
-  const choose = useCallback(async (choiceId: string) => {
-    const active = snapshotRef.current.activeAttempt;
-    if (!active) throw new Error('没有进行中的练习');
-    await run(async () => {
-      await repository.current!.mutateActive(active.id, (attempt) => {
-        const scenario = getScenario(attempt.scenarioId);
-        return scenario ? selectChoice(attempt, scenario, choiceId) : null;
-      });
-      await reload();
-    }, () => {
-      const scenario = getScenario(active.scenarioId)!;
-      const nextAttempt = selectChoice(active, scenario, choiceId);
-      if (!nextAttempt) return snapshotRef.current;
-      return { ...snapshotRef.current, attempts: snapshotRef.current.attempts.map((item) => item.id === active.id ? nextAttempt : item), activeAttempt: nextAttempt };
-    });
-  }, [reload, run]);
-
-  const performSafeAction = useCallback(async () => {
-    const active = snapshotRef.current.activeAttempt;
-    if (!active) throw new Error('没有进行中的练习');
-    await run(async () => {
-      await repository.current!.mutateActive(active.id, (attempt) => {
-        const scenario = getScenario(attempt.scenarioId);
-        return scenario ? completeSafeAction(attempt, scenario) : null;
-      });
-      await reload();
-    }, () => {
-      const scenario = getScenario(active.scenarioId)!;
-      const nextAttempt = completeSafeAction(active, scenario);
-      if (!nextAttempt) return snapshotRef.current;
-      return { ...snapshotRef.current, attempts: snapshotRef.current.attempts.map((item) => item.id === active.id ? nextAttempt : item), activeAttempt: nextAttempt.status === 'in_progress' ? nextAttempt : null };
-    });
-  }, [reload, run]);
-
-  const retry = useCallback(async () => {
-    const active = snapshotRef.current.activeAttempt;
-    if (!active) return;
-    await run(async () => {
-      await repository.current!.mutateActive(active.id, (attempt) => {
-        const scenario = getScenario(attempt.scenarioId);
-        return scenario ? retryChoice(attempt, scenario) : null;
-      });
-      await reload();
-    }, () => {
-      const nextAttempt = retryChoice(active, getScenario(active.scenarioId)!);
-      if (!nextAttempt) return snapshotRef.current;
-      return { ...snapshotRef.current, activeAttempt: nextAttempt, attempts: snapshotRef.current.attempts.map((item) => item.id === active.id ? nextAttempt : item) };
-    });
-  }, [reload, run]);
-
-  const skip = useCallback(async () => {
-    const active = snapshotRef.current.activeAttempt;
-    if (!active) return;
-    await run(async () => {
-      await repository.current!.finishActive(active.id, (attempt) => abandonAttempt(attempt, Date.now(), 'skipped'));
-      await reload();
-    }, () => {
-      const abandoned = abandonAttempt(active, Date.now(), 'skipped');
-      return { ...snapshotRef.current, activeAttempt: null, attempts: snapshotRef.current.attempts.map((item) => item.id === active.id ? abandoned : item) };
-    });
-  }, [reload, run]);
-
-  const updatePreferences = useCallback(async (preferences: Preferences) => {
-    const valid = { ...preferences };
-    await run(async () => {
-      await repository.current!.savePreferences(valid);
-      apply({ ...snapshotRef.current, preferences: valid });
-    }, () => ({ preferences: valid }));
-  }, [apply, run]);
-
-  const clearData = useCallback(async () => {
-    await run(async () => {
-      await repository.current!.clear();
-      apply({ ...EMPTY, preferences: { ...DEFAULT_PREFERENCES } });
-    }, () => ({ ...EMPTY, preferences: fallbackPreferences() }));
-  }, [apply, run]);
-
-  return <AppContext.Provider value={{ ...snapshot, ready, storageAvailable, storageMessage, startScenario, choose, performSafeAction, retry, skip, updatePreferences, clearData }}>
+  return <AppContext.Provider value={{
+    ...snapshot, ready, storageMode, storageAvailable: storageMode === 'persistent', storageMessage,
+    startScenario, choose, advanceToSafeAction, performSafeAction, retry, skip, updatePreferences, clearData,
+  }}>
     {children}
   </AppContext.Provider>;
 }

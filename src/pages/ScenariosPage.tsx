@@ -1,6 +1,6 @@
 import { ArrowRight, Clock3 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { Page } from '../components/Page';
+import { ScenarioLink } from '../components/ScenarioLink';
 import { SimulationBadge } from '../components/SimulationBadge';
 import { useApp } from '../app/useApp';
 import { SCENARIOS } from '../content/scenarios';
@@ -20,7 +20,7 @@ export function ScenariosPage() {
           <h2>{scenario.title}</h2>
           <p>{scenario.description}</p>
           <ul className="skill-tags" aria-label="练习技能">{scenario.skills.slice(0, 3).map((skill) => <li key={skill}>{SKILL_LABELS[skill]}</li>)}</ul>
-          <div className="scenario-footer"><span><Clock3 aria-hidden="true" /> 约 2–4 分钟 · v{scenario.version}</span><Link className="button button-secondary" to={`/practice/${scenario.id}?new=1`}>开始练习 <ArrowRight aria-hidden="true" /></Link></div>
+          <div className="scenario-footer"><span><Clock3 aria-hidden="true" /> 约 2–4 分钟 · v{scenario.version}</span><ScenarioLink className="button button-secondary" to={`/practice/${scenario.id}?new=1`} scenarioId={scenario.id}>开始练习 <ArrowRight aria-hidden="true" /></ScenarioLink></div>
         </article>;
       })}
     </div>

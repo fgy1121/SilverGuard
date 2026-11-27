@@ -9,6 +9,7 @@ import { PracticePage } from '../pages/PracticePage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { HelpPage } from '../pages/HelpPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { ActionCardPage } from '../pages/ActionCardPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -31,6 +32,7 @@ function AppRoutes() {
       <Route path="practice/:scenarioId" element={<PracticePage />} />
       <Route path="review" element={<ReviewPage />} />
       <Route path="help" element={<HelpPage />} />
+      <Route path="action-card" element={<ActionCardPage />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Route>

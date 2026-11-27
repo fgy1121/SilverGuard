@@ -19,14 +19,14 @@ export const SCENARIOS: Scenario[] = [
     description: '练习拒绝敏感信息要求，并结束联系、独立核实。', skills: ['protectSecrets', 'verifyIdentity', 'seekHelp'], sourceIds: ['R1', 'R3', 'R6'], startId: 's01-c1',
     nodes: [
       prompt('s01-c1', '一位自称客服的陌生人说，需要短信验证码才能“保护账户”。你会怎么做？', ['protectSecrets'], [
-        choice('s01-a', '拒绝提供验证码', 'protective', ['protectSecrets'], '验证码与账户安全有关，不能交给陌生人。你选择了保护信息。'),
+        choice('s01-a', '拒绝提供验证码', 'protective', ['protectSecrets', 'seekHelp'], '验证码与账户安全有关，不能交给陌生人。你选择了保护信息，并准备向官方渠道求助。'),
         choice('s01-b', '把验证码告诉对方', 'needs_review', ['protectSecrets'], '这个请求涉及敏感信息。先停止提供信息，再通过自己查找的官方渠道核实。'),
         choice('s01-c', '先停下来，不提供', 'uncertain', ['protectSecrets'], '暂停并拒绝提供是合理的安全行为。不确定时，可以先停止操作。'),
       ]),
-      feedback('s01-a-feedback', 's01-a', ['protectSecrets'], 's01-safe1', false),
+      feedback('s01-a-feedback', 's01-a', ['protectSecrets', 'seekHelp'], 's01-safe1', false),
       feedback('s01-b-feedback', 's01-b', ['protectSecrets'], 's01-safe1', true),
       feedback('s01-c-feedback', 's01-c', ['protectSecrets'], 's01-safe1', false),
-      action('s01-safe1', '现在，亲自完成模拟安全动作。不会发送短信，也不会联系任何人。', '拒绝提供并暂停联系（模拟）', ['protectSecrets', 'seekHelp'], 's01-c2'),
+      action('s01-safe1', '现在，亲自完成模拟安全动作。不会发送短信，也不会联系任何人。', '拒绝提供，结束联系并向官方渠道求助（模拟）', ['protectSecrets', 'seekHelp'], 's01-c2'),
       prompt('s01-c2', '对方催促你一直保持通话，还说“不要自己找官方号码”。下一步怎么处理？', ['verifyIdentity'], [
         choice('s01-d', '结束联系，自己查找官方渠道', 'protective', ['verifyIdentity', 'seekHelp'], '结束可疑联系，使用自己找到的官方渠道，能减少被对方引导的风险。'),
         choice('s01-e', '继续听对方安排', 'needs_review', ['verifyIdentity'], '不要由可疑联系人控制核实方式。先暂停，再独立查找可信渠道。'),
@@ -66,17 +66,17 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: 'S03', version: 1, theme: '亲友求助', title: '紧急转账先核实',
-    description: '练习用原有联系方式确认亲友身份，不仓促转账。', skills: ['pausePayment', 'verifyIdentity', 'seekHelp'], sourceIds: ['R3', 'R6'], startId: 's03-c1',
+    description: '练习用原有联系方式确认亲友身份，不仓促转账。', skills: ['pausePayment', 'verifyIdentity', 'seekHelp'], sourceIds: ['R3', 'R6', 'R7'], startId: 's03-c1',
     nodes: [
       prompt('s03-c1', '一条陌生号码发来的消息自称亲友，说情况紧急，要求马上转钱。你会怎么做？', ['pausePayment', 'verifyIdentity'], [
-        choice('s03-a', '先不转钱，用原有号码核实', 'protective', ['pausePayment', 'verifyIdentity'], '先暂停资金操作，再用你原来保存的联系方式确认，是正确的核实方式。'),
+        choice('s03-a', '先不转钱，用原有号码核实并求助', 'protective', ['pausePayment', 'verifyIdentity', 'seekHelp'], '先暂停资金操作，再用你原来保存的联系方式确认，并请可信家人或官方渠道帮助，是正确的核实方式。'),
         choice('s03-b', '马上按消息转账', 'needs_review', ['pausePayment'], '紧急口吻不能代替身份核实。先暂停转账，通过原有联系方式确认。'),
         choice('s03-c', '请可信家人一起核实', 'uncertain', ['verifyIdentity', 'seekHelp'], '寻求可信家人帮助是合理选择，先不要转账。'),
       ]),
-      feedback('s03-a-feedback', 's03-a', ['pausePayment', 'verifyIdentity'], 's03-safe1', false),
+      feedback('s03-a-feedback', 's03-a', ['pausePayment', 'verifyIdentity', 'seekHelp'], 's03-safe1', false),
       feedback('s03-b-feedback', 's03-b', ['pausePayment'], 's03-safe1', true),
       feedback('s03-c-feedback', 's03-c', ['verifyIdentity', 'seekHelp'], 's03-safe1', false),
-      action('s03-safe1', '这是模拟动作，不会选择联系人或发起转账。', '暂缓转账（模拟）', ['pausePayment'], 's03-c2'),
+      action('s03-safe1', '这是模拟动作，不会选择联系人或发起转账。', '暂缓转账并找可信家人核实（模拟）', ['pausePayment', 'seekHelp'], 's03-c2'),
       prompt('s03-c2', '对方提供了一个“新号码”，要求只打这个号码核实。你应该怎么做？', ['verifyIdentity'], [
         choice('s03-d', '使用通讯录里原有的联系方式', 'protective', ['verifyIdentity'], '使用原有联系方式独立核实，不采用可疑消息提供的新号码。'),
         choice('s03-e', '只打对方提供的新号码', 'needs_review', ['verifyIdentity'], '对方提供的新号码不能独立证明身份。改用你原来保存的渠道。'),
@@ -116,7 +116,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: 'S05', version: 1, theme: '投资风险', title: '高回报承诺先核实',
-    description: '练习面对养老投资宣传时暂停付款、核查资质。', skills: ['pausePayment', 'verifyClaims', 'seekHelp'], sourceIds: ['R2'], startId: 's05-c1',
+    description: '练习面对养老投资宣传时暂停付款、核查资质。', skills: ['pausePayment', 'verifyClaims', 'seekHelp'], sourceIds: ['R2', 'R7'], startId: 's05-c1',
     nodes: [
       prompt('s05-c1', '一个养老项目口头承诺“高额回报”，希望你今天付款。你会怎么做？', ['pausePayment', 'verifyClaims'], [
         choice('s05-a', '先不付款，核查资质和合同', 'protective', ['pausePayment', 'verifyClaims'], '高额回报承诺需要谨慎核实。先暂停付款，查证资质并咨询可信人士。'),
@@ -126,7 +126,7 @@ export const SCENARIOS: Scenario[] = [
       feedback('s05-a-feedback', 's05-a', ['pausePayment', 'verifyClaims'], 's05-safe1', false),
       feedback('s05-b-feedback', 's05-b', ['pausePayment'], 's05-safe1', true),
       feedback('s05-c-feedback', 's05-c', ['seekHelp', 'pausePayment'], 's05-safe1', false),
-      action('s05-safe1', '这是模拟动作，不会发起付款或提交资料。', '暂缓付款（模拟）', ['pausePayment'], 's05-c2'),
+      action('s05-safe1', '这是模拟动作，不会发起付款或提交资料。', '暂缓付款并核查资质（模拟）', ['pausePayment', 'verifyClaims'], 's05-c2'),
       prompt('s05-c2', '现场“专家”不断保证项目可靠，还催促你不要问太多。下一步怎么处理？', ['verifyClaims'], [
         choice('s05-d', '独立查证资质，咨询可信人士', 'protective', ['verifyClaims', 'seekHelp'], '口头保证不能替代资质核查。通过独立渠道查证，再作决定。'),
         choice('s05-e', '相信专家保证，继续办理', 'needs_review', ['verifyClaims'], '不要仅凭口头保证决定付款。先暂停，独立核查资质和风险。'),
@@ -140,8 +140,8 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
-    id: 'S06', version: 1, theme: '健康消费', title: '保健品不能代替治疗',
-    description: '练习不被夸大功效和限时优惠催促，咨询正规医疗机构。', skills: ['pausePayment', 'verifyClaims', 'seekHelp'], sourceIds: ['R5'], startId: 's06-c1',
+    id: 'S06', version: 1, theme: '健康消费', title: '“替代治疗”宣传先核实',
+    description: '练习不被夸大功效和限时优惠催促，咨询正规医疗机构。', skills: ['pausePayment', 'verifyClaims', 'seekHelp'], sourceIds: ['R5', 'R7'], startId: 's06-c1',
     nodes: [
       prompt('s06-c1', '一场健康讲座宣传某产品能“替代治疗”，现场气氛很热烈。你会怎么做？', ['verifyClaims'], [
         choice('s06-a', '不轻信功效宣传，咨询正规医疗机构', 'protective', ['verifyClaims', 'seekHelp'], '身体不适应去正规医疗机构就诊，不轻信保健品替代治疗的说法。'),
@@ -196,6 +196,31 @@ export const SCENARIOS: Scenario[] = [
       { id: 's08-summary', kind: 'summary', text: '你完成了“自行核实，不一律拒绝”的练习。', skills: ['verifyIdentity', 'seekHelp'] },
     ],
   },
+  {
+    id: 'S09', version: 1, theme: '生活服务核查', title: '陌生远程检查要拒绝',
+    description: '练习在假冒服务检查中拒绝远程控制，并向官方渠道咨询。', skills: ['rejectRemoteAccess', 'seekHelp'], sourceIds: ['R1', 'R7'], startId: 's09-c1',
+    nodes: [
+      prompt('s09-c1', '一位陌生人说要做“服务检查”，要求远程控制你的设备。你会怎么做？', ['rejectRemoteAccess'], [
+        choice('s09-a', '按对方步骤允许远程控制', 'needs_review', ['rejectRemoteAccess'], '陌生人的远程控制可能暴露设备和账户。不要授权，结束联系并通过官方渠道核实。'),
+        choice('s09-b', '拒绝远程控制，结束联系', 'protective', ['rejectRemoteAccess'], '服务检查不需要陌生人控制你的设备。拒绝授权并结束联系是保护行为。'),
+        choice('s09-c', '先暂停，不授权', 'uncertain', ['rejectRemoteAccess'], '暂停并拒绝授权是合理的安全行为，不需要冒险试一试。'),
+      ]),
+      feedback('s09-a-feedback', 's09-a', ['rejectRemoteAccess'], 's09-safe1', true),
+      feedback('s09-b-feedback', 's09-b', ['rejectRemoteAccess'], 's09-safe1', false),
+      feedback('s09-c-feedback', 's09-c', ['rejectRemoteAccess'], 's09-safe1', false),
+      action('s09-safe1', '这里只模拟拒绝授权，不会请求任何设备权限。', '拒绝远程控制并结束联系（模拟）', ['rejectRemoteAccess'], 's09-c2'),
+      prompt('s09-c2', '你仍担心设备或账户安全，下一步怎么做？', ['seekHelp'], [
+        choice('s09-d', '通过官方渠道咨询，并保留记录', 'protective', ['seekHelp'], '通过自己找到的官方渠道咨询，并保留必要记录，能获得进一步帮助。'),
+        choice('s09-e', '继续让对方检查', 'needs_review', ['seekHelp'], '不要继续让陌生人接触设备。结束联系，改向官方渠道咨询。'),
+        choice('s09-f', '请可信家人陪同咨询', 'uncertain', ['seekHelp'], '请可信家人陪同是合理选择，仍应通过官方渠道核实和处理。'),
+      ]),
+      feedback('s09-d-feedback', 's09-d', ['seekHelp'], 's09-safe2', false),
+      feedback('s09-e-feedback', 's09-e', ['seekHelp'], 's09-safe2', true),
+      feedback('s09-f-feedback', 's09-f', ['seekHelp'], 's09-safe2', false),
+      action('s09-safe2', '这是模拟求助动作，不会拨打真实电话或提交个人资料。', '向官方渠道咨询并保留记录（模拟）', ['seekHelp'], 's09-summary'),
+      { id: 's09-summary', kind: 'summary', text: '你完成了“拒绝远程控制＋官方咨询”的练习。', skills: ['rejectRemoteAccess', 'seekHelp'] },
+    ],
+  },
 ];
 
 export const getScenario = (id: string) => SCENARIOS.find((scenario) => scenario.id === id);
@@ -204,4 +229,4 @@ export const getChoice = (scenario: Scenario, nodeId: string, choiceId: string) 
   const node = getNode(scenario, nodeId);
   return node?.kind === 'choice' ? node.choices.find((item) => item.id === choiceId) : undefined;
 };
-export const CONTENT_VERSION = '2026-11-27.1';
+export const CONTENT_VERSION = '2026-11-27.2';

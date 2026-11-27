@@ -7,6 +7,10 @@ export interface OfficialSource {
   verifiedAt: string;
   supports: string[];
   replacementFor?: string;
+  /** Audit-only source wording that must not be rendered as display copy. */
+  originalTitle?: string;
+  /** Clarifies whether publishedAt is a publication or information-provided date. */
+  dateLabel?: string;
 }
 
 export const SOURCES: OfficialSource[] = [
@@ -14,13 +18,16 @@ export const SOURCES: OfficialSource[] = [
     id: 'R1', organization: '中共绵阳市委政法委／绵阳长安网（报道绵阳市公安局涪城区分局）',
     title: '冒充客服诱导屏幕共享的防范提示',
     url: 'https://www.mianyangpeace.gov.cn/fxyj/20260820/3067760.html', publishedAt: '2026-08-20', verifiedAt: '2026-11-27',
-    supports: ['protectSecrets', 'rejectRemoteAccess'], replacementFor: '原平川公安链接抓取失败，以同主题官方报道替换；展示标题省略具体品牌与金额。',
+    supports: ['protectSecrets', 'rejectRemoteAccess', 'seekHelp'],
+    replacementFor: '原平川公安链接抓取失败，以同主题官方报道替换；原文标题仅保留在审核元数据中，展示标题省略具体品牌与金额。',
+    originalTitle: '冒充“抖音客服”诱导屏幕共享，绵阳警方紧急拦截保全群众18万积蓄',
   },
   {
-    id: 'R2', organization: '民政部、原中国银行保险监督管理委员会、国家市场监督管理总局',
-    title: '关于以养老服务名义非法集资、欺诈销售“保健品”的风险提示',
-    url: 'https://www.mca.gov.cn/n152/n165/c39256/content.html', publishedAt: '2019-12-03', verifiedAt: '2026-11-27',
-    supports: ['pausePayment', 'verifyClaims'], replacementFor: '原国务院客户端链接抓取失败，以三部门官网原文替换。',
+    id: 'R2', organization: '民政部等部门（新华社报道）',
+    title: '民政部等部门联合揭露涉老诈骗四大套路',
+    url: 'https://www.mca.gov.cn/n152/n166/c42024/content.html', publishedAt: '2019-12-03', verifiedAt: '2026-11-27',
+    supports: ['verifyClaims', 'seekHelp'],
+    replacementFor: '原国务院客户端链接与原民政部风险提示页抓取失败，以同日期、同主题的民政部官网新华社报道替换核验。',
   },
   {
     id: 'R3', organization: '南京市公安局', title: '南京反诈专用号码96110正式上线',
@@ -29,14 +36,14 @@ export const SOURCES: OfficialSource[] = [
   },
   {
     id: 'R4', organization: '攀枝花市公安局', title: '我被诈骗了，现在该怎么办？',
-    url: 'http://gaj.panzhihua.gov.cn/hdjl/zmhdcjwtzsk/rdwd/10216766.shtml', publishedAt: '2025-05-29', verifiedAt: '2026-11-27',
+    url: 'https://gaj.panzhihua.gov.cn/hdjl/zmhdcjwtzsk/rdwd/10216766.shtml', publishedAt: '2025-05-29', verifiedAt: '2026-11-27',
     supports: ['pausePayment', 'seekHelp'],
   },
   {
     id: 'R5', organization: '国家市场监督管理总局、中国消费者协会',
     title: '联合发布防范“保健品”诈骗消费提示',
-    url: 'https://www.samr.gov.cn:8007/xw/sj/art/2025/art_a5fe6982180c4219b263bbba42bfd77b.html', publishedAt: '2025-04-30', verifiedAt: '2026-11-27',
-    supports: ['verifyClaims', 'seekHelp'], replacementFor: '原 SAMR 链接抓取失败，以同页面官方备用地址替换。',
+    url: 'https://www.samr.gov.cn/xw/sj/art/2025/art_a5fe6982180c4219b263bbba42bfd77b.html', publishedAt: '2025-04-30', verifiedAt: '2026-11-27',
+    supports: ['verifyClaims', 'seekHelp'],
   },
   {
     id: 'R6', organization: '武汉市公安局（转载中国警察网）', title: '反诈利器再添新成员',
@@ -45,8 +52,8 @@ export const SOURCES: OfficialSource[] = [
   },
   {
     id: 'R7', organization: '深圳市公安局／深圳政府在线知识库',
-    title: '你知道什么是反诈预警劝阻吗？',
-    url: 'https://www.sz.gov.cn/hdjl/ywzsk/gaj/xz/content/post_13026459.html', publishedAt: '2026-10-16', verifiedAt: '2026-11-27',
+    title: '反诈预警劝阻：停止转账、不共享屏幕与配合核实',
+    url: 'https://www.sz.gov.cn/hdjl/ywzsk/gaj/xz/content/post_13026459.html', publishedAt: '2026-10-16', verifiedAt: '2026-11-27', dateLabel: '信息提供日期',
     supports: ['rejectRemoteAccess', 'pausePayment', 'seekHelp'],
   },
   {

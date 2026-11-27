@@ -6,6 +6,7 @@ const routes = [
   { path: '/#/scenarios', name: '情景库' },
   { path: '/#/practice/S01?new=1', name: '训练页' },
   { path: '/#/review', name: '学习页空态' },
+  { path: '/#/action-card', name: '安全行动卡' },
   { path: '/#/help', name: '真实求助' },
   { path: '/#/settings', name: '设置' },
 ];

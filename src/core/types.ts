@@ -5,7 +5,7 @@ export const SKILL_IDS = [
 
 export type SkillId = typeof SKILL_IDS[number];
 export type Safety = 'protective' | 'needs_review' | 'uncertain';
-export type AttemptMode = 'learning';
+export type AttemptMode = 'learning' | 'family';
 export type AttemptStatus = 'in_progress' | 'completed' | 'abandoned';
 
 export interface Choice {
@@ -47,11 +47,13 @@ export interface Scenario {
 
 export interface DecisionEvent {
   id: string;
+  seq: number;
   nodeId: string;
   choiceId?: string;
-  kind: 'choice' | 'safe_action' | 'skip';
+  kind: 'choice' | 'safe_action' | 'skip' | 'retry';
   skills: SkillId[];
   safety?: Safety;
+  relatedChoiceEventId?: string;
   at: number;
 }
 
@@ -59,9 +61,12 @@ export interface Attempt {
   id: string;
   scenarioId: string;
   scenarioVersion: number;
+  scenarioSnapshot: Scenario | null;
+  legacyRaw?: unknown;
   mode: AttemptMode;
   status: AttemptStatus;
   nodeId: string;
+  revision: number;
   events: DecisionEvent[];
   startedAt: number;
   completedAt?: number;
@@ -73,10 +78,12 @@ export interface Preferences {
   fontScale: FontScale;
   highContrast: boolean;
   speechRate: number;
+  familyMode: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
   fontScale: 'large',
   highContrast: false,
   speechRate: 0.9,
+  familyMode: false,
 };
