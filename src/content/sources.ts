@@ -73,8 +73,9 @@ export const SOURCES: OfficialSource[] = [
     supports: ['pausePayment', 'seekHelp'],
   },
   {
-    id: 'R11', organization: '青岛市公安局／青岛政务网', title: '夏季攻势｜赶在骗子得逞之前（一）',
-    url: 'http://www.qingdao.gov.cn/ywdt/bmdt/202606/t20260602_10624015.shtml', publishedAt: '2026-06-02', verifiedAt: '2026-11-27',
+    id: 'R11', organization: '最高人民检察院（检察日报报道）', title: '电信网络诈骗侦办与追赃挽损的现实困难',
+    url: 'https://www.spp.gov.cn/spp/zdgz/202603/t20260306_722094.shtml', publishedAt: '2026-03-06', verifiedAt: '2026-11-27',
     supports: ['追回难度极大，不能承诺追回'],
+    replacementFor: '原青岛政务网链接仅支持 HTTP，且 HTTPS 会重定向降级；以最高检官网同主题权威报道替换。',
   },
 ];

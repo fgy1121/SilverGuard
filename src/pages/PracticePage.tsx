@@ -38,21 +38,19 @@ export function PracticePage() {
   const startRequested = useRef('');
   const skipRequested = useRef(false);
   const decisionHeading = useRef<HTMLHeadingElement>(null);
+  const exitButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [familyAcknowledged, setFamilyAcknowledged] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'exit' | 'skip' | 'version' | null>(null);
+  const [dialog, setDialog] = useState<'exit' | 'skip' | 'version' | 'switch' | null>(null);
 
   const latestCompleted = useMemo(() => app.attempts.filter((attempt) => attempt.scenarioId === scenarioId && attempt.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)[0], [app.attempts, scenarioId]);
-  const activeMatches = app.activeAttempt?.scenarioId === scenarioId;
+  const activeMatches = Boolean(app.activeAttempt && app.activeAttempt.scenarioId === scenarioId);
   const activeOther = Boolean(app.activeAttempt && !activeMatches);
-  const attempt = activeMatches ? app.activeAttempt : searchParams.get('new') === '1' ? null : latestCompleted ?? null;
+  const restartRequested = searchParams.get('new') === '1';
+  const attempt = activeMatches ? app.activeAttempt : restartRequested ? null : latestCompleted ?? null;
   const versionMismatch = Boolean(attempt && scenario && (!attempt.scenarioSnapshot || attempt.scenarioVersion !== scenario.version));
-  const startKey = `${scenarioId}:${searchParams.get('new') ?? ''}`;
-
-  useEffect(() => {
-    if (activeMatches && searchParams.get('new') === '1') setSearchParams({}, { replace: true });
-  }, [activeMatches, searchParams, setSearchParams]);
+  const startKey = `${scenarioId}:${restartRequested}`;
 
   useEffect(() => { skipRequested.current = false; }, [scenarioId]);
 
@@ -66,16 +64,17 @@ export function PracticePage() {
     }).catch(() => {
       setError('暂时无法开始这个练习，请返回情景库再试。');
     }).finally(() => setBusy(false));
-  }, [app, activeOther, attempt, busy, scenario, versionMismatch, setSearchParams, startKey]);
+  }, [app, activeOther, attempt, busy, restartRequested, scenario, versionMismatch, setSearchParams, startKey]);
 
   useEffect(() => {
     if (attempt?.status === 'in_progress') decisionHeading.current?.focus();
   }, [attempt?.nodeId, attempt?.status]);
 
   if (!scenario) return <Page title="找不到这个情景"><Link className="button" to="/scenarios">返回情景库</Link></Page>;
-  if (activeOther && searchParams.get('new') === '1') return <Page title="当前还有未完成的练习"><div className="card"><p>你正在“{app.activeAttempt!.scenarioId}”。开始新情景前，请选择继续当前练习，或确认放弃并换练。</p><Link className="button button-primary" to={`/practice/${app.activeAttempt!.scenarioId}`}>继续当前练习</Link><button className="button button-danger" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.startScenario(scenario.id).then(() => setSearchParams({}, { replace: true })).catch(() => setError('换练没有成功，当前练习保持不变。')).finally(() => setBusy(false)); }}>放弃并开始新练习</button>{error && <p className="error-text" role="alert">{error}</p>}</div></Page>;
-  if (versionMismatch) return <Page title="练习内容已更新"><div className="card"><p>这个情景已更新。旧记录会保留，但需要重新开始，不能假装旧答案符合新内容。</p><button className="button button-primary" type="button" onClick={() => { setDialog(null); void app.startScenario(scenario.id).then(() => setSearchParams({}, { replace: true })); }}>重新开始</button></div></Page>;
-  if (!attempt) return <Page title={scenario.title}><p role="status">{busy ? '正在准备练习…' : error}</p>{error && <Link to="/scenarios" className="button">返回情景库</Link>}</Page>;
+  if (activeOther) return <Page title="当前还有未完成的练习"><div className="card"><p>你正在“{getScenario(app.activeAttempt!.scenarioId)?.title ?? app.activeAttempt!.scenarioId}”。开始新情景前，请选择继续当前练习，或确认放弃并换练。</p><div className="choice-actions"><Link className="button button-primary" to={`/practice/${app.activeAttempt!.scenarioId}`}>继续当前练习</Link><button className="button button-danger" type="button" disabled={busy} onClick={() => { setError(''); setDialog('switch'); }}>放弃并开始新练习</button><Link className="button button-secondary" to="/scenarios">返回情景库</Link></div>{error && <p className="error-text" role="alert">{error}</p>}</div>{dialog === 'switch' && <Modal title="放弃当前练习并换练？" onClose={() => setDialog(null)}><p>旧练习会标为“已换练”，不会记为完成；记录仍会保留。</p><button className="button button-primary" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.startScenario(scenario.id).then(() => { setDialog(null); setSearchParams({}, { replace: true }); }).catch(() => setError('换练没有成功，当前练习保持不变。')).finally(() => setBusy(false)); }}>确认换练</button><button className="button button-secondary" type="button" disabled={busy} onClick={() => setDialog(null)}>继续当前练习</button></Modal>}</Page>;
+  if (versionMismatch) return <Page title="练习内容已更新"><div className="card"><p>这个情景已更新。旧记录会保留，但需要重新开始，不能假装旧答案符合新内容。</p>{error && <p className="error-text" role="alert">{error}</p>}<button className="button button-primary" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.startScenario(scenario.id, { restart: true }).then(() => setSearchParams({}, { replace: true })).catch(() => setError('重新开始没有成功，旧记录保持不变。请返回情景库后再试。')).finally(() => setBusy(false)); }}>重新开始</button><Link className="button button-secondary" to="/scenarios">返回情景库</Link></div></Page>;
+  if (activeMatches && restartRequested) return <Page title="重新开始这个情景？"><div className="card"><p>当前练习还没有完成。重新开始会保留旧记录并标为“已换练”，不会覆盖第一次选择。</p><div className="choice-actions"><button className="button button-primary" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.startScenario(scenario.id, { restart: true }).then(() => setSearchParams({}, { replace: true })).catch(() => setError('重新开始没有成功，当前进度保持不变。')).finally(() => setBusy(false)); }}>确认重新开始</button><button className="button button-secondary" type="button" disabled={busy} onClick={() => setSearchParams({}, { replace: true })}>继续当前进度</button><Link className="button button-quiet" to="/scenarios">返回情景库</Link></div>{error && <p className="error-text" role="alert">{error}</p>}</div></Page>;
+  if (!attempt) return <Page title={scenario.title}><section className="card"><p role="status">{busy ? '正在准备练习…' : '这个情景还没有开始。你可以在这里开始，或返回情景库。'}</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="choice-actions"><button className="button button-primary" type="button" disabled={busy} onClick={() => { startRequested.current = ''; setBusy(true); setError(''); void app.startScenario(scenario.id).then(() => setSearchParams({}, { replace: true })).catch(() => setError('暂时无法开始这个练习，请返回情景库再试。')).finally(() => setBusy(false)); }}>开始练习</button><Link className="button button-secondary" to="/scenarios">返回情景库</Link></div></section></Page>;
   if (attempt.status === 'in_progress' && attempt.mode === 'family' && familyAcknowledged !== attempt.id) return <Page title="家庭陪练开始前" actions={<SimulationBadge />}><section className="card family-briefing"><h2>先让长辈自己做选择</h2><p>本次为家庭陪练，不计入独立练习统计，也不记录家属姓名或其他个人信息。</p><ul><li>每题先由长辈阅读并选择，家属暂时不提示答案。</li><li>选择后一起说说理由，比较不同做法可能带来的风险。</li><li>遇到不确定的问题，一起练习暂停、核实和求助。</li></ul><button className="button button-primary" type="button" onClick={() => setFamilyAcknowledged(attempt.id)}>明白，开始家庭陪练</button></section></Page>;
 
   const node = getNode(scenario, attempt.nodeId);
@@ -134,13 +133,13 @@ export function PracticePage() {
         <div className="feedback-actions">{node.retry ? <button className="button button-primary" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.retry().catch(() => setError('再次尝试没有保存成功，请确认后再试。')).finally(() => setBusy(false)); }}><RotateCcw aria-hidden="true" /> 再试一次</button> : <button className="button button-primary" type="button" disabled={busy} onClick={() => { setBusy(true); setError(''); void app.advanceToSafeAction().catch(() => setError('继续没有保存成功，请确认后再试。')).finally(() => setBusy(false)); }}>继续安全动作 <ArrowRight aria-hidden="true" /></button>}<button className="button button-quiet" type="button" onClick={() => setDialog('skip')}>跳过练习</button></div>
         {attempt.mode === 'family' && <div className="family-discussion"><h3>家庭讨论要点</h3><ul><li>先听长辈说说为什么这样选。</li><li>一起找出“暂停、拒绝、核实、求助”分别对应哪一步。</li><li>不责备选错的人，重点讨论下一步怎样更安全。</li></ul></div>}
       </div>}
-      {node.kind === 'safeAction' && <div className="safe-action-area"><SafeActionSimulator key={node.id} scenarioId={scenario.id} actionLabel={node.actionLabel} disabled={busy} onComplete={() => { setBusy(true); setError(''); void app.performSafeAction().catch(() => setError('安全动作没有保存成功，请再试一次。')).finally(() => setBusy(false)); }} /><p className="helper-text">只有你亲自确认全部模拟动作，才会记录完成。</p></div>}
+      {node.kind === 'safeAction' && <div className="safe-action-area"><SafeActionSimulator key={node.id} node={node} attemptId={attempt.id} disabled={busy} onComplete={() => { setBusy(true); setError(''); void app.performSafeAction().catch(() => setError('安全动作没有保存成功，请再试一次。')).finally(() => setBusy(false)); }} /><p className="helper-text">只有你亲自确认全部模拟动作，才会记录完成。</p></div>}
       {error && <p className="error-text" role="alert">{error}</p>}
       <p className="simulation-footnote">这只是模拟。不会发送消息、拨打电话、请求屏幕共享、打开链接或发生交易。</p>
     </section>
-    <div className="practice-links"><button className="text-link" type="button" onClick={() => setDialog('exit')}><LogOut aria-hidden="true" /> 退出并保留进度</button><Link className="text-link" to="/help">我真的遇到可疑情况</Link></div>
+    <div className="practice-links"><button ref={exitButton} className="text-link" type="button" onClick={() => setDialog('exit')}><LogOut aria-hidden="true" /> 退出并保留进度</button><Link className="text-link" to="/help">我真的遇到可疑情况</Link></div>
     <p className="helper-text">内容版本 v{scenario.version} · 来源：{scenario.sourceIds.map((id) => SOURCES.find((source) => source.id === id)?.organization.split('／')[0]).join('、')}</p>
-    {dialog === 'exit' && <Modal title="退出这次练习？" onClose={() => setDialog(null)}><p>现在退出不会记为完成。进度会保留，你可以从首页继续。</p><button className="button button-primary" type="button" onClick={() => navigate('/')}>退出并保留进度</button><button className="button button-secondary" type="button" onClick={() => setDialog(null)}>继续练习</button></Modal>}
+    {dialog === 'exit' && <Modal title="退出这次练习？" onClose={() => setDialog(null)} restoreFocusTo={exitButton}><p>现在退出不会记为完成。进度会保留，你可以从首页继续。</p><button className="button button-primary" type="button" onClick={() => navigate('/')}>退出并保留进度</button><button className="button button-secondary" type="button" onClick={() => setDialog(null)}>继续练习</button></Modal>}
     {dialog === 'skip' && <Modal title="跳过这个练习？" onClose={() => setDialog(null)}><p>跳过不算完成，也不会记为掌握。你仍可以选择返回继续。</p><button className="button button-primary" type="button" disabled={busy} onClick={() => { skipRequested.current = true; setDialog(null); setSearchParams({}, { replace: true }); setBusy(true); setError(''); void app.skip().then(() => navigate('/review')).catch(() => { skipRequested.current = false; setError('跳过没有保存成功，请返回继续。'); }).finally(() => setBusy(false)); }}>确认跳过</button><button className="button button-secondary" type="button" onClick={() => setDialog(null)}>返回继续</button></Modal>}
   </Page>;
 }

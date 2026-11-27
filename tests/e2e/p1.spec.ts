@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { SCENARIOS } from '../../src/content/scenarios';
-import { followPath, safePath } from './training';
+import { followPath, safePath, completeSimulator } from './training';
 
 test('P1 family mode has briefing, discussion, completion summary and isolated statistics', async ({ page }) => {
   await page.goto('/#/settings');
@@ -13,10 +13,7 @@ test('P1 family mode has briefing, discussion, completion summary and isolated s
   await page.getByRole('button', { name: '拒绝共享屏幕' }).click();
   await expect(page.getByRole('heading', { name: '家庭讨论要点' })).toBeVisible();
   await page.getByRole('button', { name: '继续安全动作' }).click();
-  await page.locator('.simulator-step').first().click();
-  await page.locator('.simulator-step').nth(1).click();
-  await page.locator('.simulator-step').nth(2).click();
-  await page.getByRole('button', { name: '确认完成模拟安全动作' }).click();
+  await completeSimulator(page);
   await followPath(page, safePath(SCENARIOS[1]).slice(3));
   await expect(page.getByRole('heading', { name: '家庭陪练小结' })).toBeVisible();
   const mode = await page.evaluate(async () => {
@@ -42,10 +39,7 @@ test('P1 safe-action progress advances only after all simulated steps are confir
   await page.getByRole('button', { name: '继续安全动作' }).click();
   await expect(progress).toHaveAttribute('aria-valuenow', '0');
   await expect(page.getByRole('button', { name: '确认完成模拟安全动作' })).toBeDisabled();
-  await page.locator('.simulator-step').first().click();
-  await page.locator('.simulator-step').nth(1).click();
-  await page.locator('.simulator-step').nth(2).click();
-  await page.getByRole('button', { name: '确认完成模拟安全动作' }).click();
+  await completeSimulator(page);
   await expect(progress).toHaveAttribute('aria-valuenow', '1');
 });
 

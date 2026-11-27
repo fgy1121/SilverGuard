@@ -16,7 +16,7 @@ export interface AppContextValue extends Snapshot {
   storageMode: StorageMode;
   storageAvailable: boolean;
   storageMessage: string;
-  startScenario: (scenarioId: string) => Promise<Attempt>;
+  startScenario: (scenarioId: string, options?: { restart?: boolean }) => Promise<Attempt>;
   choose: (choiceId: string) => Promise<void>;
   advanceToSafeAction: () => Promise<void>;
   performSafeAction: () => Promise<void>;

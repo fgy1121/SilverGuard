@@ -1,17 +1,17 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, children, onClose, restoreFocusTo }: { title: string; children: ReactNode; onClose: () => void; restoreFocusTo?: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger = restoreFocusTo?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     dialog.showModal();
     return () => {
       dialog.close();
       trigger?.focus();
     };
-  }, []);
+  }, [restoreFocusTo]);
   return <dialog ref={ref} className="modal" aria-labelledby="modal-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <div className="modal-heading">
       <h2 id="modal-title">{title}</h2>

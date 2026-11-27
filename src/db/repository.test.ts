@@ -33,8 +33,8 @@ afterEach(async () => {
 });
 
 function saved(result: MutationResult): Attempt {
+  if (result.status !== 'saved') throw new Error(result.status === 'invalid' ? result.message : 'expected saved result');
   expect(result.status).toBe('saved');
-  if (result.status !== 'saved') throw new Error('expected saved result');
   return result.attempt;
 }
 
@@ -46,6 +46,30 @@ function completedS01(id = 'completed'): Attempt {
     const node = getNode(scenario, attempt.nodeId)!;
     if (node.kind === 'choice') {
       const next = selectChoice(attempt, scenario, node.choices[0].id, now++);
+      if (!next) throw new Error('choice failed');
+      attempt = next;
+    } else if (node.kind === 'feedback') {
+      const next = advanceToSafeAction(attempt, scenario);
+      if (!next) throw new Error('feedback advance failed');
+      attempt = next;
+    } else if (node.kind === 'safeAction') {
+      const next = completeSafeAction(attempt, scenario, now++);
+      if (!next) throw new Error('safe action failed');
+      attempt = next;
+    }
+  }
+  if (attempt.status !== 'completed') throw new Error('scenario did not complete');
+  return attempt;
+}
+
+function completedS08(): Attempt {
+  const scenario = getScenario('S08')!;
+  let attempt = beginAttempt(scenario, 100, 'completed-s08');
+  let now = 101;
+  for (let guard = 0; guard < 12 && attempt.status === 'in_progress'; guard += 1) {
+    const node = getNode(scenario, attempt.nodeId)!;
+    if (node.kind === 'choice') {
+      const next = selectChoice(attempt, scenario, node.choices.find((item) => item.safety === 'protective')!.id, now++);
       if (!next) throw new Error('choice failed');
       attempt = next;
     } else if (node.kind === 'feedback') {
@@ -203,7 +227,7 @@ describe('P0-04/05 storage foundation', () => {
     expect(loaded.activeAttempt?.id).toBe(first.status === 'saved' ? firstNext.id : secondNext.id);
   });
 
-  it('isolates a corrupt record and retains a pointer to it', async () => {
+  it('isolates a corrupt active record, clears only its pointer and preserves the raw record', async () => {
     const valid = beginAttempt(getScenario('S01')!, 100, 'valid');
     await repo.start(valid);
     const corrupt = { id: 'corrupt', scenarioId: 'not-a-scenario' } as unknown as StoredAttempt;
@@ -214,8 +238,91 @@ describe('P0-04/05 storage foundation', () => {
     expect(loaded.attempts.map((attempt) => attempt.id)).toEqual(['valid']);
     expect(loaded.quarantinedIds).toContain('corrupt');
     expect(loaded.activeAttempt).toBeNull();
-    expect(await db.meta.get('activeAttempt')).toEqual({ key: 'activeAttempt', value: 'corrupt' });
+    expect(await db.meta.get('activeAttempt')).toBeUndefined();
     expect(await db.attempts.get('corrupt')).toEqual(corrupt);
+
+    const next = beginAttempt(getScenario('S02')!, 200, 'after-corruption');
+    await repo.start(next);
+    expect((await repo.load()).activeAttempt?.id).toBe(next.id);
+  });
+
+  it('keeps an unrelated corrupt record from blocking the valid active attempt', async () => {
+    const valid = beginAttempt(getScenario('S01')!, 100, 'valid-active');
+    await repo.start(valid);
+    await db.attempts.put({ id: 'corrupt-inactive', scenarioId: 'bad' } as unknown as StoredAttempt);
+    const loaded = await repo.load();
+    expect(loaded.activeAttempt?.id).toBe(valid.id);
+    expect(loaded.quarantinedIds).toContain('corrupt-inactive');
+  });
+
+  it('clears a missing active pointer target and permits a fresh practice', async () => {
+    await db.meta.put({ key: 'activeAttempt', value: 'missing' });
+    const loaded = await repo.load();
+    expect(loaded.activeAttempt).toBeNull();
+    expect(await db.meta.get('activeAttempt')).toBeUndefined();
+    const next = beginAttempt(getScenario('S01')!, 100, 'after-missing');
+    await repo.start(next);
+    expect((await repo.load()).activeAttempt?.id).toBe(next.id);
+  });
+
+  it('serializes corrupt-pointer repair and replacement across two database connections', async () => {
+    const name = `silverguard-race-${++sequence}`;
+    const secondDb = new SilverGuardDB(name);
+    const secondRepo = new Repository(secondDb);
+    await db.close();
+    await Dexie.delete(name);
+    const firstDb = new SilverGuardDB(name);
+    const firstRepo = new Repository(firstDb);
+    await firstDb.open();
+    await secondDb.open();
+    try {
+      await firstDb.attempts.put({ id: 'corrupt', scenarioId: 'bad' } as unknown as StoredAttempt);
+      await firstDb.meta.put({ key: 'activeAttempt', value: 'corrupt' });
+      await Promise.all([firstRepo.load(), secondRepo.load()]);
+      const firstNext = beginAttempt(getScenario('S01')!, 100, 'race-one');
+      const secondNext = beginAttempt(getScenario('S02')!, 200, 'race-two');
+      const [first, second] = await Promise.all([
+        firstRepo.start(firstNext).then(() => ({ status: 'saved' as const })).catch(() => ({ status: 'conflict' as const })),
+        secondRepo.start(secondNext).then(() => ({ status: 'saved' as const })).catch(() => ({ status: 'conflict' as const })),
+      ]);
+      expect([first.status, second.status].sort()).toEqual(['conflict', 'saved']);
+      expect(await firstDb.attempts.get('corrupt')).toBeDefined();
+    } finally {
+      firstRepo.close();
+      secondRepo.close();
+      await Dexie.delete(name);
+      db = new SilverGuardDB(`silverguard-test-${++sequence}`);
+      repo = new Repository(db);
+      await db.open();
+    }
+  });
+
+  it('uses stateVersion to reject a stale feedback-to-action transition', async () => {
+    const scenario = getScenario('S01')!;
+    const attempt = beginAttempt(scenario, 100, 'state-version');
+    await repo.start(attempt);
+    const atFeedback = saved(await repo.mutateActive(attempt, (current) => selectChoice(current, scenario, 's01-a', 101)));
+    const advanced = saved(await repo.mutateActive(atFeedback, (current) => advanceToSafeAction(current, scenario)));
+    expect(advanced.revision).toBe(atFeedback.revision);
+    expect(advanced.stateVersion).toBe(atFeedback.stateVersion + 1);
+    expect(await repo.mutateActive(atFeedback, (current) => advanceToSafeAction(current, scenario))).toEqual({ status: 'conflict' });
+    expect(saved(await repo.mutateActive(advanced, (current) => completeSafeAction(current, scenario, 103))).status).toBe('in_progress');
+  });
+
+  it('distinguishes an invalid local transition from a concurrency conflict', async () => {
+    const attempt = beginAttempt(getScenario('S01')!, 100, 'invalid-transition');
+    await repo.start(attempt);
+    expect(await repo.mutateActive(attempt, () => null)).toMatchObject({ status: 'invalid' });
+  });
+
+  it('does not turn a successful write into a failure when notification throws', async () => {
+    const scenario = getScenario('S01')!;
+    const attempt = beginAttempt(scenario, 100, 'notification-failure');
+    await repo.start(attempt);
+    const channel = (repo as unknown as { channel: BroadcastChannel | null }).channel;
+    if (channel) vi.spyOn(channel, 'postMessage').mockImplementation(() => { throw new Error('notification failure'); });
+    const result = await repo.mutateActive(attempt, (current) => selectChoice(current, scenario, 's01-a', 101));
+    expect(result.status).toBe('saved');
   });
 
   it('clears a pointer only when its valid target is terminal', async () => {
@@ -341,6 +448,19 @@ describe('P0-04/05 storage foundation', () => {
       events,
       revision: events.length,
     })).toThrow(/safe_action/);
+  });
+
+  it('rejects a completed multi-decision path that omits a later required safe action', () => {
+    const completed = completedS08();
+    const events = completed.events
+      .filter((event, index) => !(event.kind === 'safe_action' && index === completed.events.length - 1))
+      .map((event, index) => ({ ...event, seq: index + 1 }));
+    expect(() => parseAttempt({
+      ...completed,
+      events,
+      revision: events.length,
+      stateVersion: events.length,
+    })).toThrow(/replayed|safe_action/);
   });
 
   it('rejects a safe action related to a choice that leads elsewhere', () => {

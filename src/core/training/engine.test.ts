@@ -143,7 +143,7 @@ describe('U04/U06/U10', () => {
     const newer = { ...scenario, version: scenario.version + 1 };
     expect(selectChoice(restored, newer, 's01-a')).toBeNull();
     expect(completeSafeAction(restored, newer)).toBeNull();
-    expect(restored.scenarioVersion).toBe(1);
+    expect(restored.scenarioVersion).toBe(scenario.version);
   });
 
   it('S07 changes the protective answer position from S01', () => {
@@ -151,5 +151,28 @@ describe('U04/U06/U10', () => {
     const s07 = getNode(getScenario('S07')!, 's07-c1')!;
     if (s01.kind !== 'choice' || s07.kind !== 'choice') throw new Error('missing choices');
     expect(s01.choices.findIndex((item) => item.safety === 'protective')).not.toBe(s07.choices.findIndex((item) => item.safety === 'protective'));
+  });
+
+  it('balances protective answer positions and gives S08 a verification follow-up', () => {
+    const positions = SCENARIOS.map((scenario) => {
+      const first = scenario.nodes.find((node) => node.kind === 'choice');
+      if (first?.kind !== 'choice') throw new Error('missing first choice');
+      return first.choices.findIndex((item) => item.safety === 'protective');
+    });
+    expect([0, 1, 2].map((position) => positions.filter((item) => item === position).length)).toEqual([3, 3, 3]);
+    const s08 = getScenario('S08')!;
+    expect(s08.nodes.filter((node) => node.kind === 'choice')).toHaveLength(2);
+    expect(s08.nodes.filter((node) => node.kind === 'safeAction')).toHaveLength(2);
+  });
+
+  it('increments stateVersion for event and non-event transitions', () => {
+    const scenario = getScenario('S01')!;
+    const started = beginAttempt(scenario, 100, 'versions');
+    const selected = selectChoice(started, scenario, 's01-a', 101)!;
+    const advanced = advanceToSafeAction(selected, scenario)!;
+    expect(started.stateVersion).toBe(0);
+    expect(selected.stateVersion).toBe(1);
+    expect(advanced.revision).toBe(selected.revision);
+    expect(advanced.stateVersion).toBe(2);
   });
 });

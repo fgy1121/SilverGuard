@@ -101,4 +101,65 @@ describe('U12 speech capability and lifecycle', () => {
     expect(result.current.status).toBe('error');
     expect(result.current.message).toContain('练习不受影响');
   });
+
+  it('contains voice query failures without breaking the text path', () => {
+    const synth = {
+      paused: false,
+      getVoices: () => { throw new Error('voice query failed'); },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      cancel: vi.fn(),
+      speak: vi.fn(),
+    };
+    vi.stubGlobal('speechSynthesis', synth);
+    vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
+    expect(detectSpeechCapability()).toMatchObject({ supported: true, hasChinese: false, queryFailed: true });
+    const { result } = renderHook(() => useSpeech('朗读内容', 0.9));
+    act(() => result.current.speak());
+    expect(result.current.status).toBe('error');
+    expect(synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('contains speech event registration failures', () => {
+    const synth = {
+      paused: false,
+      getVoices: () => [{ lang: 'zh-CN', localService: true }],
+      addEventListener: () => { throw new Error('registration failed'); },
+      removeEventListener: vi.fn(),
+      cancel: vi.fn(),
+      speak: vi.fn(),
+    };
+    vi.stubGlobal('speechSynthesis', synth);
+    vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
+    expect(() => renderHook(() => useSpeech('朗读内容', 0.9))).not.toThrow();
+  });
+
+  it('never substitutes a default voice when no Chinese voice is available', () => {
+    const { synth } = mockSpeech([{ lang: 'en-US', localService: true }]);
+    const { result } = renderHook(() => useSpeech('朗读内容', 0.9));
+    act(() => result.current.speak());
+    expect(result.current.status).toBe('error');
+    expect(result.current.message).toContain('不会改用默认语音');
+    expect(synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('prefers a local Chinese voice over a network Chinese voice', () => {
+    const { synth, current } = mockSpeech([{ lang: 'zh-CN', localService: false }, { lang: 'zh-CN', localService: true }]);
+    const { result } = renderHook(() => useSpeech('朗读内容', 0.9));
+    act(() => result.current.speak());
+    expect(current()?.voice?.localService).toBe(true);
+    expect(synth.speak).toHaveBeenCalledOnce();
+  });
+
+  it('allows only one shared speech owner and returns the previous hook to idle', () => {
+    const { synth } = mockSpeech();
+    const first = renderHook(() => useSpeech('第一段', 0.9));
+    const second = renderHook(() => useSpeech('第二段', 0.9));
+    act(() => first.result.current.speak());
+    act(() => second.result.current.speak());
+    expect(first.result.current.status).toBe('idle');
+    expect(second.result.current.status).toBe('speaking');
+    expect(synth.speak).toHaveBeenCalledTimes(2);
+    expect(synth.cancel).toHaveBeenCalled();
+  });
 });

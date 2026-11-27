@@ -1,7 +1,7 @@
 {
   "name": "silverguard",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -11,7 +11,8 @@
     "build": "node scripts/build-info.mjs && tsc --noEmit && vite build && node scripts/verify-package.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test:e2e": "playwright test",
-    "test:a11y": "playwright test tests/e2e/accessibility.spec.ts"
+    "test:a11y": "playwright test tests/e2e/accessibility.spec.ts",
+    "package:release": "node scripts/package-release.mjs all"
   },
   "dependencies": {
     "dexie": "4.4.7",

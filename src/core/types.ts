@@ -28,6 +28,9 @@ export interface FeedbackNode extends BaseNode {
 export interface SafeActionNode extends BaseNode {
   kind: 'safeAction';
   actionLabel: string;
+  steps?: string[];
+  simulation?: 'checklist' | 'contact' | 'screenShare';
+  ordered?: boolean;
   nextId: string;
 }
 export interface SummaryNode extends BaseNode { kind: 'summary' }
@@ -67,6 +70,7 @@ export interface Attempt {
   status: AttemptStatus;
   nodeId: string;
   revision: number;
+  stateVersion: number;
   events: DecisionEvent[];
   startedAt: number;
   completedAt?: number;

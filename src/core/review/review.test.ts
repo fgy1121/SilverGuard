@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS, getNode } from '../../content/scenarios';
 import { beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../training/engine';
 import { getCorrectionCount, getRecentDailyCompletions, getSkillStates, recommendScenario } from './review';
-import type { Attempt, Scenario } from '../types';
+import { SKILL_IDS, type Attempt, type Scenario, type SkillId } from '../types';
 
 let testTime = 1_000;
 function complete(scenario: Scenario, skill = 'protectSecrets', unsafe = false, id = `${scenario.id}-${Math.random()}`): Attempt {
@@ -95,10 +95,44 @@ describe('U07/U08 review recommendation', () => {
     expect(getSkillStates([attempt, firstCross, secondCross, newError]).protectSecrets.status).toBe('review');
   });
 
+  it('closes the S01 to S07 recommendation loop without repeating the same evidence', () => {
+    const correctedS01 = complete(SCENARIOS[0], 'protectSecrets', true, 'loop-error-s01');
+    expect(getSkillStates([correctedS01]).protectSecrets.evidenceScenarioIds).toEqual([]);
+    expect(recommendScenario([correctedS01]).scenario.id).toBe('S07');
+
+    const independentS07 = complete(SCENARIOS[6], 'protectSecrets', false, 'loop-independent-s07');
+    expect(getSkillStates([correctedS01, independentS07]).protectSecrets.evidenceScenarioIds).toEqual(['S07']);
+    expect(recommendScenario([correctedS01, independentS07]).scenario.id).toBe('S01');
+
+    const independentS01 = complete(SCENARIOS[0], 'protectSecrets', false, 'loop-independent-s01');
+    expect(getSkillStates([correctedS01, independentS07, independentS01]).protectSecrets).toMatchObject({
+      status: 'multi_scenario', evidenceScenarioIds: ['S01', 'S07'], currentErrorCount: 0, totalErrorCount: 1,
+    });
+  });
+
+  it.each(SKILL_IDS)('can complete independent cross-scenario evidence for %s without a recommendation loop', (skill: SkillId) => {
+    const errorScenario = SCENARIOS.find((scenario) => scenario.nodes.some((node) => node.kind === 'choice'
+      && node.choices.some((choice) => choice.safety === 'needs_review' && choice.skills.includes(skill))));
+    const attempts = errorScenario ? [complete(errorScenario, skill, true, `skill-${skill}-error`)] : [];
+    for (let step = 0; step < 8; step += 1) {
+      if (getSkillStates(attempts)[skill].status === 'multi_scenario') break;
+      const recommendation = recommendScenario(attempts);
+      attempts.push(complete(recommendation.scenario, skill, false, `skill-${skill}-${step}`));
+    }
+    expect(getSkillStates(attempts)[skill].status).toBe('multi_scenario');
+    expect(getSkillStates(attempts)[skill].evidenceScenarioIds).toHaveLength(2);
+  });
+
+  it('does not present snapshotless legacy history as independently verified evidence', () => {
+    const legacy = complete(SCENARIOS[0], 'protectSecrets', false, 'legacy-review');
+    const snapshotless: Attempt = { ...legacy, scenarioSnapshot: null, legacyRaw: { id: legacy.id } };
+    expect(getSkillStates([snapshotless]).protectSecrets.evidenceScenarioIds).toEqual([]);
+    expect(getSkillStates([snapshotless]).protectSecrets.status).toBe('review');
+  });
+
   it('does not treat an unrelated safe-action skill label as linked evidence', () => {
-    const attempt = complete(SCENARIOS[7], 'verifyIdentity', false, 'linked');
-    const safeIndex = attempt.events.findIndex((event) => event.kind === 'safe_action');
-    attempt.events[safeIndex] = { ...attempt.events[safeIndex], skills: ['seekHelp'] };
+    const attempt = complete(SCENARIOS[6], 'verifyIdentity', false, 'linked');
+    attempt.events = attempt.events.map((event) => event.kind === 'safe_action' ? { ...event, skills: ['seekHelp'] } : event);
     expect(getSkillStates([attempt]).verifyIdentity.status).toBe('unpracticed');
     expect(getSkillStates([attempt]).seekHelp.status).toBe('review');
   });

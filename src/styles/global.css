@@ -148,6 +148,9 @@ button.text-link { font-size: 1rem; }
 .simulator-step > span:first-child { width: 36px; height: 36px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--primary-soft); color: var(--primary-dark); }
 .simulator-step[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
 .simulator-step[aria-pressed="true"] > span:first-child { background: var(--primary); color: #fff; }
+.simulator-state { margin: 1rem 0; padding: 0.85rem 1rem; border-radius: 12px; background: #FFF8E8; border: 2px solid #8B6508; font-weight: 800; }
+.simulator-state-screenShare { background: #E8F0FA; border-color: #315F8A; color: #153F66; }
+.choice-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
 .safe-action-simulator > .button { width: 100%; }
 .family-briefing h2, .family-summary h2 { color: var(--primary-dark); }
 .family-briefing li, .family-summary li { margin-bottom: 0.6rem; }
@@ -203,6 +206,7 @@ button.text-link { font-size: 1rem; }
 .skill-state { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.2rem; background: var(--card); border: 1px solid var(--soft-line); border-left: 6px solid var(--line); border-radius: 12px; }
 .skill-state h3 { margin: 0 0 0.2rem; }
 .skill-state p { margin: 0; font-size: 1rem; color: var(--muted); }
+.skill-state small { display: block; margin-top: 0.35rem; color: var(--muted); line-height: 1.5; }
 .skill-state > span { font-size: 1rem; color: var(--muted); }
 .skill-review { border-left-color: var(--risk); }
 .skill-practiced, .skill-multi_scenario { border-left-color: var(--primary); }

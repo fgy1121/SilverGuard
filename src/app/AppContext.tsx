@@ -14,6 +14,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const snapshotRef = useRef<Snapshot>(EMPTY);
   const modeRef = useRef<StorageMode>('persistent');
   const busy = useRef(false);
+  const mutationGeneration = useRef(0);
+  const reloadGeneration = useRef(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
   const [ready, setReady] = useState(false);
   const [storageMode, setStorageMode] = useState<StorageMode>('persistent');
@@ -32,14 +34,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     if (!repository.current || modeRef.current === 'temporary') return;
+    const request = ++reloadGeneration.current;
+    const generation = mutationGeneration.current;
     try {
       const loaded = await repository.current.load();
+      if (request !== reloadGeneration.current || generation !== mutationGeneration.current || (modeRef.current as StorageMode) === 'temporary') return;
       apply(loaded);
       setStorageMessage(loaded.quarantinedIds.length
         ? `已隔离 ${loaded.quarantinedIds.length} 条无法识别的本机记录，未删除原记录。`
         : '');
     } catch {
-      enterTemporary('读取本机记录没有成功。当前页面仍可练习，但刷新后不会保留临时操作。');
+      if (request === reloadGeneration.current && generation === mutationGeneration.current && (modeRef.current as StorageMode) !== 'temporary') {
+        enterTemporary('读取本机记录没有成功。当前页面仍可练习，但刷新后不会保留临时操作。');
+      }
     }
   }, [apply, enterTemporary]);
 
@@ -47,14 +54,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const repo = new Repository(new SilverGuardDB());
     repository.current = repo;
     let cancelled = false;
+    const request = ++reloadGeneration.current;
+    const generation = mutationGeneration.current;
     void repo.load().then((value) => {
-      if (cancelled) return;
+      if (cancelled || request !== reloadGeneration.current || generation !== mutationGeneration.current || modeRef.current === 'temporary') return;
       apply(value);
       setStorageMessage(value.quarantinedIds.length
         ? `已隔离 ${value.quarantinedIds.length} 条无法识别的本机记录，未删除原记录。`
         : '');
     }).catch(() => {
-      if (!cancelled) enterTemporary('浏览器暂时无法使用本地存储。仍可临时练习，但不会保存，也不会显示保存成功。');
+      if (!cancelled && modeRef.current !== 'temporary') enterTemporary('浏览器暂时无法使用本地存储。仍可临时练习，但不会保存，也不会显示保存成功。');
     }).finally(() => {
       if (!cancelled) setReady(true);
     });
@@ -90,12 +99,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     busy.current = true;
   };
 
-  const startScenario = useCallback(async (scenarioId: string) => {
+  const startScenario = useCallback(async (scenarioId: string, options: { restart?: boolean } = {}) => {
     const scenario = getScenario(scenarioId);
     if (!scenario) throw new Error('找不到这个情景');
     const current = snapshotRef.current;
     const previous = current.activeAttempt;
-    if (previous?.scenarioId === scenarioId && previous.scenarioVersion === scenario.version) return previous;
+    if (!options.restart && previous?.scenarioId === scenarioId && previous.scenarioVersion === scenario.version) return previous;
+    mutationGeneration.current += 1;
     assertIdle();
     try {
       if (modeRef.current === 'temporary') {
@@ -112,6 +122,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         replaceInMemory(next);
         return next;
       }
+      if (result.status === 'invalid') throw new Error(result.message);
       if (result.status === 'conflict') {
         await reload();
         throw new Error(CONFLICT_MESSAGE);
@@ -133,6 +144,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const mutate = useCallback(async (transform: (attempt: Attempt) => Attempt | null) => {
     const active = snapshotRef.current.activeAttempt;
     if (!active) throw new Error('没有进行中的练习');
+    mutationGeneration.current += 1;
     assertIdle();
     try {
       if (modeRef.current === 'temporary') {
@@ -153,6 +165,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         commitAttempt(next);
         return;
       }
+      if (result.status === 'invalid') throw new Error(result.message);
       if (result.status === 'conflict') {
         await reload();
         throw new Error(CONFLICT_MESSAGE);
@@ -186,6 +199,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const skip = useCallback(() => mutate((attempt) => abandonAttempt(attempt, Date.now(), 'skipped')), [mutate]);
 
   const updatePreferences = useCallback(async (preferences: Preferences): Promise<SaveResult> => {
+    mutationGeneration.current += 1;
     assertIdle();
     apply({ ...snapshotRef.current, preferences });
     try {
@@ -203,6 +217,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [apply, enterTemporary]);
 
   const clearData = useCallback(async (): Promise<SaveResult> => {
+    mutationGeneration.current += 1;
     assertIdle();
     try {
       if (modeRef.current === 'temporary') {

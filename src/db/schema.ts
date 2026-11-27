@@ -8,7 +8,7 @@ import {
   type Scenario,
 } from '../core/types';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const skillSchema = z.enum(SKILL_IDS);
 const safetySchema = z.enum(['protective', 'needs_review', 'uncertain']);
@@ -45,6 +45,9 @@ const SafeActionNodeSchema = z.object({
   ...baseNodeShape,
   kind: z.literal('safeAction'),
   actionLabel: z.string(),
+  steps: z.array(z.string()).optional(),
+  simulation: z.enum(['checklist', 'contact', 'screenShare']).optional(),
+  ordered: z.boolean().optional(),
   nextId: nonEmptyString,
 }).strict();
 
@@ -152,6 +155,7 @@ const StoredAttemptShape = z.object({
   status: z.enum(['in_progress', 'completed', 'abandoned']),
   nodeId: nonEmptyString,
   revision: z.number().int().nonnegative(),
+  stateVersion: z.number().int().nonnegative(),
   events: z.array(DecisionEventSchema),
   startedAt: z.number().finite().nonnegative(),
   completedAt: z.number().finite().nonnegative().optional(),
@@ -188,6 +192,9 @@ export const AttemptSchema = StoredAttemptShape.superRefine((attempt, context) =
 
   if (attempt.revision !== attempt.events.length) {
     context.addIssue({ code: 'custom', message: 'revision must equal events.length', path: ['revision'] });
+  }
+  if (attempt.stateVersion < attempt.revision) {
+    context.addIssue({ code: 'custom', message: 'stateVersion cannot be lower than the event count', path: ['stateVersion'] });
   }
 
   if (attempt.status === 'completed') {
@@ -374,6 +381,64 @@ export const AttemptSchema = StoredAttemptShape.superRefine((attempt, context) =
       });
     }
   });
+
+  let replayNodeId = scenario.startId;
+  let pendingChoiceEventId: string | undefined;
+  const advanceImplicitFeedback = () => {
+    const current = nodeById.get(replayNodeId);
+    if (current?.kind === 'feedback' && !current.retry) replayNodeId = current.safeActionId;
+  };
+
+  attempt.events.forEach((event, index) => {
+    if (event.kind === 'safe_action') advanceImplicitFeedback();
+    const node = nodeById.get(replayNodeId);
+    if (!node) {
+      context.addIssue({ code: 'custom', message: 'event path leaves the scenario snapshot', path: ['events', index, 'nodeId'] });
+      return;
+    }
+    if (event.kind === 'skip') {
+      if (event.nodeId !== replayNodeId) {
+        context.addIssue({ code: 'custom', message: 'skip event does not match the replayed node', path: ['events', index, 'nodeId'] });
+      }
+      return;
+    }
+    if (event.kind === 'choice') {
+      const choice = node.kind === 'choice' ? node.choices.find((item) => item.id === event.choiceId) : undefined;
+      if (node.kind !== 'choice' || event.nodeId !== replayNodeId || !choice) {
+        context.addIssue({ code: 'custom', message: 'choice event is not valid at the replayed node', path: ['events', index] });
+        return;
+      }
+      pendingChoiceEventId = event.id;
+      replayNodeId = choice.nextId;
+      return;
+    }
+    if (event.kind === 'retry') {
+      const parent = scenario.nodes.find((item) => item.kind === 'choice' && item.choices.some((choice) => choice.nextId === replayNodeId));
+      if (node.kind !== 'feedback' || !node.retry || event.nodeId !== replayNodeId || !parent) {
+        context.addIssue({ code: 'custom', message: 'retry event is not valid at the replayed node', path: ['events', index] });
+        return;
+      }
+      pendingChoiceEventId = undefined;
+      replayNodeId = parent.id;
+      return;
+    }
+    if (node.kind !== 'safeAction' || event.nodeId !== replayNodeId || event.relatedChoiceEventId !== pendingChoiceEventId) {
+      context.addIssue({ code: 'custom', message: 'safe action is not linked to the current pending choice', path: ['events', index] });
+      return;
+    }
+    pendingChoiceEventId = undefined;
+    replayNodeId = node.nextId;
+  });
+
+  const replayedNode = nodeById.get(replayNodeId);
+  const implicitAdvanceMatches = replayedNode?.kind === 'feedback' && !replayedNode.retry
+    && replayedNode.safeActionId === attempt.nodeId;
+  if (replayNodeId !== attempt.nodeId && !implicitAdvanceMatches) {
+    context.addIssue({ code: 'custom', message: 'attempt nodeId does not match the replayed event path', path: ['nodeId'] });
+  }
+  if (attempt.status === 'completed' && nodeById.get(replayNodeId)?.kind !== 'summary') {
+    context.addIssue({ code: 'custom', message: 'completed event path does not reach a summary', path: ['events'] });
+  }
 });
 
 export const PreferencesSchema = z.object({
@@ -400,7 +465,7 @@ export class SilverGuardDB extends Dexie {
       preferences: '&key',
       meta: '&key',
     });
-    this.version(SCHEMA_VERSION).stores({
+    this.version(2).stores({
       attempts: '&id, scenarioId, status, startedAt',
       preferences: '&key',
       meta: '&key',
@@ -416,6 +481,7 @@ export class SilverGuardDB extends Dexie {
           };
         });
         attempt.revision = typeof attempt.revision === 'number' ? attempt.revision : events.length;
+        attempt.stateVersion = attempt.revision;
         attempt.scenarioSnapshot = null;
         attempt.legacyRaw = legacyRaw;
       });
@@ -423,6 +489,17 @@ export class SilverGuardDB extends Dexie {
         if (preferences.key === 'user' && preferences.value && typeof preferences.value === 'object') {
           if (typeof preferences.value.familyMode !== 'boolean') preferences.value.familyMode = false;
         }
+      });
+    });
+    this.version(SCHEMA_VERSION).stores({
+      attempts: '&id, scenarioId, status, startedAt',
+      preferences: '&key',
+      meta: '&key',
+    }).upgrade(async (transaction) => {
+      await transaction.table('attempts').toCollection().modify((attempt) => {
+        const events = Array.isArray(attempt.events) ? attempt.events : [];
+        if (!Number.isInteger(attempt.stateVersion)) attempt.stateVersion = events.length;
+        if (attempt.stateVersion < events.length) attempt.stateVersion = events.length;
       });
     });
   }

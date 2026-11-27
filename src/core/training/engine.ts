@@ -10,7 +10,7 @@ export function beginAttempt(
   return {
     id, scenarioId: scenario.id, scenarioVersion: scenario.version,
     scenarioSnapshot: structuredClone(scenario), mode,
-    status: 'in_progress', nodeId: scenario.startId, revision: 0, events: [], startedAt: now,
+    status: 'in_progress', nodeId: scenario.startId, revision: 0, stateVersion: 0, events: [], startedAt: now,
   };
 }
 
@@ -19,6 +19,7 @@ function withEvent(attempt: Attempt, event: Omit<DecisionEvent, 'id' | 'seq'>): 
   return {
     ...attempt,
     revision: seq,
+    stateVersion: attempt.stateVersion + 1,
     events: [...attempt.events, { ...event, seq, id: `${attempt.id}:${seq}` }],
   };
 }
@@ -53,7 +54,7 @@ export function advanceToSafeAction(attempt: Attempt, scenario: Scenario): Attem
   if (attempt.status !== 'in_progress' || !matchesScenario(attempt, scenario)) return null;
   const node = getNode(scenario, attempt.nodeId);
   if (node?.kind !== 'feedback' || node.retry) return null;
-  return { ...attempt, nodeId: node.safeActionId };
+  return { ...attempt, nodeId: node.safeActionId, stateVersion: attempt.stateVersion + 1 };
 }
 
 function relatedChoiceEventId(attempt: Attempt, scenario: Scenario, safeActionId: string) {
@@ -81,9 +82,9 @@ export function completeSafeAction(attempt: Attempt, scenario: Scenario, now = D
 
 export function abandonAttempt(attempt: Attempt, now = Date.now(), exitReason: 'left' | 'skipped' | 'replaced' = 'left'): Attempt {
   if (attempt.status !== 'in_progress') return attempt;
-  const abandoned: Attempt = { ...attempt, status: 'abandoned', exitReason };
+  const abandoned: Attempt = { ...attempt, status: 'abandoned', exitReason, stateVersion: attempt.stateVersion + 1 };
   if (exitReason !== 'skipped') return abandoned;
-  return withEvent(abandoned, {
+  return withEvent({ ...abandoned, stateVersion: attempt.stateVersion }, {
     nodeId: attempt.nodeId, kind: 'skip', skills: [], at: now,
   });
 }

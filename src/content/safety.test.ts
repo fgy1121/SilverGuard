@@ -115,15 +115,15 @@ describe('U13 content safety', () => {
     }
   });
 
-  it('all official links use HTTPS except explicitly recorded HTTP official sites', () => {
+  it('uses HTTPS for every official link', () => {
     for (const source of SOURCES) {
-      if (source.url.startsWith('http:')) expect(['R11']).toContain(source.id);
+      expect(source.url.startsWith('https:')).toBe(true);
       expect(source.verifiedAt).toBe('2026-11-27');
       expect(source.publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
 
   it('publishes the reviewed content version', () => {
-    expect(CONTENT_VERSION).toBe('2026-11-27.2');
+    expect(CONTENT_VERSION).toBe('2026-11-27.4');
   });
 });

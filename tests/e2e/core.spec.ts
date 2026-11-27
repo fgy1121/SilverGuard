@@ -23,8 +23,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByText('SpeechLab')).toHaveCount(0);
 });
 
-async function completeS01(page: Page, unsafe = false) {
-  await page.goto('/#/practice/S01?new=1');
+async function completeS01(page: Page, unsafe = false, restart = true) {
+  await page.goto(restart ? '/#/practice/S01?new=1' : '/#/practice/S01');
   await expect(page.getByRole('heading', { name: '你会怎么做？' })).toBeVisible();
   await page.getByRole('button', { name: unsafe ? '把验证码告诉对方' : '拒绝提供验证码' }).click();
   if (unsafe) {
@@ -112,7 +112,7 @@ test('E06 large and largest text reflow at 320/375/390/430 without overflow', as
   await page.getByRole('button', { name: /最大/ }).click();
   for (const width of [320, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 860 });
-    await page.goto('/#/practice/S01?new=1');
+    await page.goto('/#/practice/S01');
     await expect(page.getByRole('button', { name: '拒绝提供验证码' })).toBeVisible();
     const dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
     expect(dimensions.scroll, `overflow at ${width}`).toBeLessThanOrEqual(dimensions.client + 1);
@@ -136,6 +136,7 @@ test('E07 keyboard focus, 200 percent zoom and dialog focus return', async ({ pa
   expect(focused.outline).not.toBe('none');
   const exitButton = page.getByRole('button', { name: '退出并保留进度' });
   await exitButton.focus();
+  await expect(exitButton).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -171,9 +172,9 @@ test('E09 real help clearly separates 110 and 96110 and provides official source
 test('E10 unsupported speech leaves the full text training path usable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true }));
   await page.reload();
-  await page.goto('/#/practice/S01?new=1');
+  await page.goto('/#/practice/S01');
   await expect(page.getByText('此浏览器不支持朗读，可直接阅读文字。')).toBeVisible();
-  await completeS01(page);
+  await completeS01(page, false, false);
 });
 
 test('E11 confirmed deletion removes real records and settings', async ({ page }) => {
@@ -217,7 +218,7 @@ test('E11 competing tabs cannot record two choices at one node', async ({ page, 
 });
 
 test('E12 direct routes and refresh work with empty and existing data', async ({ page }) => {
-  for (const route of ['/#/', '/#/scenarios', '/#/review', '/#/help', '/#/action-card', '/#/settings', '/#/practice/S08?new=1']) {
+  for (const route of ['/#/', '/#/scenarios', '/#/review', '/#/help', '/#/action-card', '/#/settings', '/#/practice/S08']) {
     await page.goto(route);
     await page.reload();
     await expect(page.locator('h1')).toBeVisible();
@@ -227,17 +228,18 @@ test('E12 direct routes and refresh work with empty and existing data', async ({
 
 test('U10 content version mismatch preserves history and requires a new attempt', async ({ page }) => {
   const snapshot = structuredClone(getScenario('S01')!);
-  snapshot.version = 2;
+  snapshot.version = 1;
   await page.evaluate(async (scenarioSnapshot) => {
     const request = indexedDB.open('silverguard');
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
     const id = crypto.randomUUID();
     const tx = db.transaction(['attempts', 'meta'], 'readwrite');
-    tx.objectStore('attempts').put({ id, scenarioId: 'S01', scenarioVersion: 2, scenarioSnapshot, mode: 'learning', status: 'in_progress', nodeId: scenarioSnapshot.startId, revision: 0, events: [], startedAt: Date.now() });
+    tx.objectStore('attempts').put({ id, scenarioId: 'S01', scenarioVersion: 1, scenarioSnapshot, mode: 'learning', status: 'in_progress', nodeId: scenarioSnapshot.startId, revision: 0, stateVersion: 0, events: [], startedAt: Date.now() });
     tx.objectStore('meta').put({ key: 'activeAttempt', value: id });
     await new Promise<void>((resolve) => { tx.oncomplete = () => resolve(); });
     db.close();
   }, snapshot);
+  await page.reload();
   await page.goto('/#/practice/S01');
   await expect(page.getByRole('heading', { name: '练习内容已更新' })).toBeVisible();
   await page.getByRole('button', { name: '重新开始' }).click();

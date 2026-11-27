@@ -5,7 +5,10 @@ import type { Attempt, Preferences } from '../core/types';
 type Transform = (attempt: Attempt) => Attempt | null;
 export type MutationResult =
   | { status: 'saved'; attempt: Attempt }
-  | { status: 'conflict' };
+  | { status: 'conflict' }
+  | { status: 'invalid'; message: string };
+
+const SIGNAL_KEY = 'silverguard-data-v3-signal';
 
 function parseWritableAttempt(value: unknown): Attempt {
   const stored = value as Partial<StoredAttempt> | null;
@@ -26,18 +29,25 @@ export class Repository {
   private channel: BroadcastChannel | null = null;
 
   constructor(private db: SilverGuardDB) {
-    if ('BroadcastChannel' in globalThis) {
-      this.channel = new BroadcastChannel('silverguard-data-v1');
+    try {
+      if ('BroadcastChannel' in globalThis) this.channel = new BroadcastChannel('silverguard-data-v3');
+    } catch {
+      this.channel = null;
     }
   }
 
   subscribe(listener: () => void) {
-    if (this.channel) {
-      this.channel.addEventListener('message', listener);
-      return () => this.channel?.removeEventListener('message', listener);
-    }
+    this.channel?.addEventListener('message', listener);
     window.addEventListener('storage', listener);
-    return () => window.removeEventListener('storage', listener);
+    return () => {
+      this.channel?.removeEventListener('message', listener);
+      window.removeEventListener('storage', listener);
+    };
+  }
+
+  private notify() {
+    try { this.channel?.postMessage('changed'); } catch { /* IndexedDB transactions remain authoritative. */ }
+    try { localStorage.setItem(SIGNAL_KEY, `${Date.now()}:${Math.random()}`); } catch { /* Notification is best-effort. */ }
   }
 
   async load(): Promise<Snapshot> {
@@ -79,8 +89,10 @@ export class Repository {
             pointerChanged = true;
           } else if (target) {
             activeAttempt = target;
+          } else {
+            await this.db.meta.delete('activeAttempt');
+            pointerChanged = true;
           }
-          // A corrupt target is deliberately retained. Its id is already quarantined.
         }
 
         let parsedPreferences = fallbackPreferences();
@@ -96,19 +108,19 @@ export class Repository {
         return { attempts, preferences: parsedPreferences, activeAttempt, quarantinedIds };
       },
     );
-    if (pointerChanged) this.channel?.postMessage('changed');
+    if (pointerChanged) this.notify();
     return snapshot;
   }
 
   async savePreferences(preferences: Preferences): Promise<void> {
     const valid = parsePreferences(preferences);
     await this.db.preferences.put({ key: 'user', value: valid });
-    this.channel?.postMessage('changed');
+    this.notify();
   }
 
   async start(attempt: Attempt): Promise<void> {
     const result = await this.replaceActive(null, attempt);
-    if (result.status === 'conflict') throw new Error('已有未完成的练习');
+    if (result.status !== 'saved') throw new Error(result.status === 'conflict' ? '已有未完成的练习' : result.message);
   }
 
   async replaceActive(expected: Attempt | null, next: Attempt): Promise<MutationResult> {
@@ -132,7 +144,7 @@ export class Repository {
           } catch {
             return { status: 'conflict' };
           }
-          if (current.status !== 'in_progress' || current.revision !== expected.revision) {
+          if (current.status !== 'in_progress' || current.revision !== expected.revision || current.stateVersion !== expected.stateVersion) {
             return { status: 'conflict' };
           }
           if (validNext.id === current.id) return { status: 'conflict' };
@@ -144,6 +156,7 @@ export class Repository {
             ...current,
             status: 'abandoned',
             exitReason: 'replaced',
+            stateVersion: current.stateVersion + 1,
             completedAt: undefined,
           });
           await this.db.attempts.put(abandoned as StoredAttempt);
@@ -153,7 +166,7 @@ export class Repository {
         return { status: 'saved', attempt: validNext };
       },
     );
-    if (result.status === 'saved') this.channel?.postMessage('changed');
+    if (result.status === 'saved') this.notify();
     return result;
   }
 
@@ -163,7 +176,7 @@ export class Repository {
       [this.db.attempts, this.db.meta],
       () => this.applyMutation(expected, transform),
     );
-    if (result.status === 'saved') this.channel?.postMessage('changed');
+    if (result.status === 'saved') this.notify();
     return result;
   }
 
@@ -192,7 +205,7 @@ export class Repository {
         return this.applyMutation(current, transform);
       },
     );
-    if (result.status === 'saved') this.channel?.postMessage('changed');
+    if (result.status === 'saved') this.notify();
     return result.status === 'saved' ? result.attempt : null;
   }
 
@@ -208,12 +221,17 @@ export class Repository {
     } catch {
       return { status: 'conflict' };
     }
-    if (current.revision !== expected.revision) return { status: 'conflict' };
+    if (current.revision !== expected.revision || current.stateVersion !== expected.stateVersion) return { status: 'conflict' };
 
     const transformed = transform(current);
-    if (!transformed) return { status: 'conflict' };
-    if (transformed.id !== current.id) throw new Error('A mutation cannot change the attempt id');
-    const next = parseWritableAttempt(transformed);
+    if (!transformed) return { status: 'invalid', message: '当前操作与练习状态不一致。' };
+    if (transformed.id !== current.id) return { status: 'invalid', message: '练习编号不能改变。' };
+    let next: Attempt;
+    try {
+      next = parseWritableAttempt(transformed);
+    } catch (error) {
+      return { status: 'invalid', message: error instanceof Error ? error.message : '本次操作没有形成有效的练习记录。' };
+    }
     await this.db.attempts.put(next as StoredAttempt);
     if (next.status !== 'in_progress') await this.db.meta.delete('activeAttempt');
     return { status: 'saved', attempt: next };
@@ -229,7 +247,7 @@ export class Repository {
         await this.db.meta.clear();
       },
     );
-    this.channel?.postMessage('changed');
+    this.notify();
   }
 
   close() {
