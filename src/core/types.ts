@@ -1,0 +1,82 @@
+export const SKILL_IDS = [
+  'protectSecrets', 'rejectRemoteAccess', 'verifyIdentity', 'avoidUnknownLinks',
+  'pausePayment', 'verifyClaims', 'seekHelp',
+] as const;
+
+export type SkillId = typeof SKILL_IDS[number];
+export type Safety = 'protective' | 'needs_review' | 'uncertain';
+export type AttemptMode = 'learning';
+export type AttemptStatus = 'in_progress' | 'completed' | 'abandoned';
+
+export interface Choice {
+  id: string;
+  label: string;
+  safety: Safety;
+  skills: SkillId[];
+  feedback: string;
+  nextId: string;
+}
+
+interface BaseNode { id: string; text: string; skills: SkillId[] }
+export interface ChoiceNode extends BaseNode { kind: 'choice'; choices: Choice[] }
+export interface FeedbackNode extends BaseNode {
+  kind: 'feedback';
+  choiceId: string;
+  safeActionId: string;
+  retry: boolean;
+}
+export interface SafeActionNode extends BaseNode {
+  kind: 'safeAction';
+  actionLabel: string;
+  nextId: string;
+}
+export interface SummaryNode extends BaseNode { kind: 'summary' }
+export type TrainingNode = ChoiceNode | FeedbackNode | SafeActionNode | SummaryNode;
+
+export interface Scenario {
+  id: string;
+  version: number;
+  title: string;
+  theme: string;
+  description: string;
+  startId: string;
+  nodes: TrainingNode[];
+  skills: SkillId[];
+  sourceIds: string[];
+}
+
+export interface DecisionEvent {
+  id: string;
+  nodeId: string;
+  choiceId?: string;
+  kind: 'choice' | 'safe_action' | 'skip';
+  skills: SkillId[];
+  safety?: Safety;
+  at: number;
+}
+
+export interface Attempt {
+  id: string;
+  scenarioId: string;
+  scenarioVersion: number;
+  mode: AttemptMode;
+  status: AttemptStatus;
+  nodeId: string;
+  events: DecisionEvent[];
+  startedAt: number;
+  completedAt?: number;
+  exitReason?: 'left' | 'skipped' | 'replaced';
+}
+
+export type FontScale = 'large' | 'extraLarge' | 'largest';
+export interface Preferences {
+  fontScale: FontScale;
+  highContrast: boolean;
+  speechRate: number;
+}
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  fontScale: 'large',
+  highContrast: false,
+  speechRate: 0.9,
+};

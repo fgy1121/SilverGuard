@@ -1,0 +1,27 @@
+silverguard@1.0.0 D:\Code\SilverGuard\silverguard
+├── @axe-core/playwright@4.11.1
+├── @eslint/js@9.39.2
+├── @playwright/test@1.65.1
+├── @testing-library/jest-dom@6.9.1
+├── @testing-library/react@16.3.2
+├── @types/node@24.10.1
+├── @types/react-dom@19.2.3
+├── @types/react@19.2.14
+├── @vitejs/plugin-react@6.3.0
+├── dexie@4.4.7
+├── eslint-plugin-react-hooks@7.0.1
+├── eslint-plugin-react-refresh@0.5.2
+├── eslint@9.39.2
+├── fake-indexeddb@6.2.5
+├── globals@16.5.0
+├── jsdom@27.4.0
+├── lucide-react@0.468.0
+├── react-dom@19.3.1
+├── react-router-dom@7.18.7
+├── react@19.3.1
+├── typescript-eslint@8.74.0
+├── typescript@5.9.3
+├── vite@8.4.0
+├── vitest@5.1.2
+└── zod@4.6.7
+
