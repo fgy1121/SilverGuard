@@ -182,6 +182,27 @@ export function recommendScenario(attempts: Attempt[]): { scenario: Scenario; re
   return { scenario: selected.scenario, reason };
 }
 
+export function recommendFamilyScenario(attempts: Attempt[]): { scenario: Scenario; reason: string } {
+  const familyAttempts = attempts.filter((attempt) => attempt.mode === 'family');
+  const completedScenarioIds = new Set(familyAttempts
+    .filter((attempt) => attempt.status === 'completed')
+    .map((attempt) => attempt.scenarioId));
+  const lastPractice = new Map<string, number>();
+  for (const attempt of familyAttempts) {
+    const at = attempt.completedAt ?? attempt.startedAt;
+    lastPractice.set(attempt.scenarioId, Math.max(lastPractice.get(attempt.scenarioId) ?? 0, at));
+  }
+  const scenario = [...SCENARIOS].sort((a, b) => Number(completedScenarioIds.has(a.id)) - Number(completedScenarioIds.has(b.id))
+    || (lastPractice.get(a.id) ?? 0) - (lastPractice.get(b.id) ?? 0)
+    || a.id.localeCompare(b.id))[0];
+  const reason = completedScenarioIds.size === 0
+    ? `家庭陪练从“${scenario.title}”开始：一起练习安全动作，不计入独立技能证据。`
+    : completedScenarioIds.size < SCENARIOS.length
+      ? `换一个情景共同练习“${scenario.title}”，逐步了解不同可疑请求。家庭陪练不计入独立技能证据。`
+      : `九个情景都已共同练习过。这次再练“${scenario.title}”，重温较长时间没有一起练习的内容。`;
+  return { scenario, reason };
+}
+
 export function getScenarioStatus(scenarioId: string, attempts: Attempt[]) {
   if (attempts.some((attempt) => attempt.scenarioId === scenarioId && attempt.status === 'in_progress')) return { label: '练习中', tone: 'active' as const };
   const related = attempts.filter((attempt) => attempt.scenarioId === scenarioId && attempt.status !== 'in_progress');

@@ -316,7 +316,7 @@ button.text-link { font-size: 1rem; }
   h1 { font-size: 1.75rem; }
   h2 { font-size: 1.35rem; }
   .card { padding: 1.15rem; border-radius: 14px; }
-  .hero { padding: 1.2rem; gap: 1.25rem; }
+  .hero { padding: 1.2rem; gap: 1.25rem; grid-template-columns: 1fr; }
   .hero-side { flex-direction: column; }
   .hero-copy .button-hero { width: 100%; }
   .theme-grid, .scenario-grid { grid-template-columns: 1fr; }

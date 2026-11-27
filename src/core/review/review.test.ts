@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS, getNode } from '../../content/scenarios';
 import { advanceToSafeAction, beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../training/engine';
-import { getCorrectionCount, getRecentDailyCompletions, getSkillPresentation, getSkillStates, recommendScenario } from './review';
+import { getCorrectionCount, getRecentDailyCompletions, getSkillPresentation, getSkillStates, recommendFamilyScenario, recommendScenario } from './review';
 import { SKILL_IDS, type Attempt, type Scenario, type SkillId } from '../types';
 
 let testTime = 1_000;
@@ -198,6 +198,43 @@ describe('U07/U08 review recommendation', () => {
     const attempts = [complete(SCENARIOS[0], 'verifyIdentity', false, 'one'), complete(SCENARIOS[2], 'verifyIdentity', false, 'two')];
     const recommendation = recommendScenario(attempts);
     expect(recommendation.scenario.id).not.toBe(attempts.at(-1)!.scenarioId);
+  });
+});
+
+describe('family practice recommendation', () => {
+  it('moves an empty family history through different scenarios without independent evidence', () => {
+    const attempts: Attempt[] = [];
+    const recommended: string[] = [];
+    for (let step = 0; step < SCENARIOS.length; step += 1) {
+      const recommendation = recommendFamilyScenario(attempts);
+      recommended.push(recommendation.scenario.id);
+      const at = 10_000 + step * 1_000;
+      attempts.push({ ...complete(recommendation.scenario, 'protectSecrets', false, `family-${step}`), mode: 'family', startedAt: at, completedAt: at + 100 });
+    }
+    expect(recommended).toEqual(SCENARIOS.map((scenario) => scenario.id));
+    expect(new Set(recommended).size).toBe(SCENARIOS.length);
+    expect(Object.values(getSkillStates(attempts)).every((state) => state.status === 'unpracticed')).toBe(true);
+  });
+
+  it('recommends the oldest jointly practiced scenario after all family scenarios are complete', () => {
+    const attempts = SCENARIOS.map((scenario, index) => {
+      const at = 20_000 + index * 1_000;
+      return { ...complete(scenario, 'protectSecrets', false, `family-complete-${index}`), mode: 'family' as const, startedAt: at, completedAt: at + 100 };
+    });
+    expect(recommendFamilyScenario(attempts)).toMatchObject({
+      scenario: { id: 'S01' },
+      reason: expect.stringContaining('九个情景都已共同练习过'),
+    });
+    expect(recommendScenario(attempts).scenario.id).toBe('S01');
+  });
+
+  it('keeps the normal learning recommendation active after switching back from family mode', () => {
+    const family = { ...complete(SCENARIOS[0], 'protectSecrets', false, 'family-only'), mode: 'family' as const };
+    expect(recommendScenario([family]).scenario.id).toBe('S01');
+    const learning = { ...complete(SCENARIOS[0], 'protectSecrets', false, 'learning-one'), startedAt: family.startedAt + 1_000, completedAt: family.startedAt + 1_100 };
+    expect(getSkillStates([family, learning]).protectSecrets.status).toBe('practiced');
+    expect(recommendScenario([family, learning]).scenario.id).toBe('S02');
+    expect(recommendScenario([family, learning]).scenario.id).toBe(recommendScenario([learning]).scenario.id);
   });
 });
 

@@ -1,12 +1,12 @@
-SilverGuard 银龄守护 v1.1.2 正式发布包
+SilverGuard 银龄守护 v1.1.3 正式发布包
 
-包类型：最终稳定版与比赛交付包
+包类型：功能冻结版与比赛交付包
 生成日期：2026-11-27
-应用版本：1.1.2
+应用版本：1.1.3
 内容版本：2026-11-27.4（情景语义未变，未升级）
 本地存储结构版本：3
-发布标签：v1.1.2
-源码基线提交：以 Git 标签 v1.1.2 指向的提交为准
+发布标签：v1.1.3
+源码基线提交：以 Git 标签 v1.1.3 指向的提交为准
 构建 ID 与 dirty 状态：见 static 包根目录 build-info.json；正式包必须为 dirty=false
 
 环境
@@ -18,30 +18,39 @@ SilverGuard 银龄守护 v1.1.2 正式发布包
 
 验证状态
 - npm ci：通过，265 个包
-- npm audit：0 个已知漏洞
+- npm audit --omit=dev：生产依赖扫描，0 个已知漏洞；不是完整开发依赖审计
 - TypeScript：通过
 - ESLint：通过，无警告
-- Vitest：7 个文件、120 项通过
+- Vitest：7 个文件、123 项通过
 - 生产构建：通过
-- Chromium / WebKit 完整 E2E：86 项通过
+- Chromium / WebKit 功能 E2E：86 项通过
+- 最终 ZIP 解压目录：同一套 86 项功能 E2E 通过，不是新增用例
+- 解压包专项：Chromium/WebKit 各 1 项，共 2 项通过；绑定最终 buildId 与静态哈希
 - axe：14 次自动扫描通过；不等于完整无障碍认证
-- 解压静态包：Chromium/WebKit 各 1 项通过，并绑定最终 buildId 与静态哈希
 - 真人试用、真机测试、人工内容签字：未执行
-- 公网部署：以 docs/DEPLOYMENT_STATUS.md 与部署记录为准
+- 公网部署：以 docs/DEPLOYMENT_STATUS.md、public-acceptance/PUBLIC-ACCEPTANCE.md 与部署记录为准
 
 文件
-- SilverGuard-source-v1.1.2.zip：源码、测试、文档；不含 node_modules、dist、.git、密钥或用户数据库
-- SilverGuard-static-v1.1.2.zip：可直接托管的静态产物；index.html 位于包根目录
-- SilverGuard-evidence-v1.1.2.zip：测试日志、构建信息、审计结果与部署证据
+- SilverGuard-source-v1.1.3.zip：源码、测试、文档；不含 node_modules、dist、.git、密钥或用户数据库
+- SilverGuard-static-v1.1.3.zip：可直接托管的静态产物；index.html 位于包根目录
+- SilverGuard-evidence-v1.1.3.zip：测试日志、构建信息、审计结果与部署证据
 - TESTING-GUIDE.txt：测试步骤与反馈要求
-- PACKAGE-SHA256SUMS.txt：交付 ZIP 的 SHA-256 校验值
+- PACKAGE-SHA256SUMS.txt：三个交付 ZIP 的 SHA-256 校验值
 - 静态包内 SHA256SUMS.txt：静态站点文件校验值（不包含该校验文件自身）
+
+V1.1.3 冻结变更
+- 家庭陪练优先未共同完成情景；全部完成后优先最久没有共同练习的情景。
+- 家庭完成页展示本次实际模拟安全动作和讨论要点，不计入独立技能证据。
+- 学习成长页继续区分独立练习和家庭陪练；家庭推荐明确提示如何切回独立模式。
+- 首页真实求助入口移至开始按钮附近，并位于推荐理由、朗读控件和隐私说明之前。
+- 未新增数据库表，未改变存储结构；未增加后端、账号、在线 LLM 或真实设备操作。
 
 已知边界
 - 无后端、账号、付费 API、真实通信、支付或设备权限。
 - 学习记录仅保存在当前浏览器，不承诺永久保存或跨设备同步。
 - 已实现安全动作模拟、学习成长、家庭陪练和 A4 打印安全行动卡。
 - 未实现匿名备份恢复、离线缓存和多学习档案。
-- 单 JS chunk 564.22 KiB，gzip 172.05 KiB；未进行独立移动设备性能测量。
+- 单 JS chunk 超过 500 KiB，gzip 约 173 KiB；未进行独立移动设备性能测量。
+- 200% 根字号重排模拟不等于真实浏览器缩放；桌面 WebKit 不等于 iPhone 真机。
 - 独立公益教育作品，非公安或政府官方产品。
 - 自动化通过不等于真人验收、真机测试或完整无障碍认证。

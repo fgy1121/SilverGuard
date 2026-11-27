@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../app/useApp';
 import { getNode, getScenario } from '../content/scenarios';
 import { currentChoiceFeedback } from '../core/training/engine';
-import { getAttemptChoices, getSkillPresentation, getSkillStates, recommendScenario } from '../core/review/review';
+import { getAttemptChoices, getSkillPresentation, getSkillStates, recommendFamilyScenario, recommendScenario } from '../core/review/review';
 import { Page } from '../components/Page';
 import { Modal } from '../components/Modal';
 import { SimulationBadge } from '../components/SimulationBadge';
@@ -86,22 +86,27 @@ export function PracticePage() {
     const first = choices.filter((item, index) => choices.findIndex((other) => other.event.nodeId === item.event.nodeId) === index);
     const corrections = choices.length - first.length;
     const skills = [...new Set(attempt.events.flatMap((event) => event.skills))];
-    const recommendation = recommendScenario(app.attempts);
-    const text = `${scenario.title}。练习完成。${skills.map((skill) => SKILL_LABELS[skill]).join('。')}。你可以再练一次，或查看学习记录。`;
+    const completedActions = attempt.events.filter((event) => event.kind === 'safe_action').flatMap((event) => {
+      const actionNode = attempt.scenarioSnapshot?.nodes.find((item) => item.id === event.nodeId);
+      return actionNode?.kind === 'safeAction' ? [actionNode.actionLabel] : [];
+    });
+    const recommendation = app.preferences.familyMode ? recommendFamilyScenario(app.attempts) : recommendScenario(app.attempts);
+    const isFamilyAttempt = attempt.mode === 'family';
+    const text = `${scenario.title}。${isFamilyAttempt ? '家庭陪练' : '练习'}完成。${isFamilyAttempt ? `本次完成了 ${completedActions.length} 个模拟安全动作。` : skills.map((skill) => SKILL_LABELS[skill]).join('。') + '。'}你可以再练一次，或查看学习记录。`;
     return <Page title="这次练习完成了">
       <div className="completion card">
         <CheckCircle2 aria-hidden="true" />
-        <h2>你亲自完成了模拟安全动作</h2>
-        <p>这是你的真实操作记录，不是防骗能力评分。</p>
+        <h2>{isFamilyAttempt ? '你一起完成了模拟安全动作' : '你亲自完成了模拟安全动作'}</h2>
+        <p>{isFamilyAttempt ? '这是本次家庭陪练的操作记录，不计入独立技能证据，也不是防骗能力评分。' : '这是你的真实操作记录，不是防骗能力评分。'}</p>
         <SpeechButton text={text} rate={app.preferences.speechRate} />
       </div>
       <section className="card" aria-labelledby="summary-skills"><h2 id="summary-skills">本次练习</h2>
-        <ul className="summary-list">{skills.map((skill) => <li key={skill}><ShieldCheck aria-hidden="true" /><span>{SKILL_LABELS[skill]}<small>{getSkillPresentation(states[skill]).label}</small></span></li>)}</ul>
+        <ul className="summary-list">{skills.map((skill) => <li key={skill}><ShieldCheck aria-hidden="true" /><span>{SKILL_LABELS[skill]}<small>{isFamilyAttempt ? '本次家庭陪练已练习 · 不计入独立技能证据' : getSkillPresentation(states[skill]).label}</small></span></li>)}</ul>
         <div className="first-result"><h3>第一次选择</h3>{first.map((item) => <p key={item.event.id}>{item.label} <span className={`safety-text safety-${item.event.safety}`}>{item.event.safety === 'needs_review' ? '需要调整' : item.event.safety === 'uncertain' ? '暂停并求助' : '保护性选择'}</span></p>)}</div>
         <p className="helper-text">{corrections > 0 ? `另有 ${corrections} 次纠正选择，已单独保留，没有覆盖第一次结果。` : '本次没有需要纠正的选择。'}</p>
       </section>
-      <section className="card review-suggestion" aria-labelledby="next-title"><h2 id="next-title">接下来</h2><p>{recommendation.reason}</p><ScenarioLink className="button button-primary" to={`/practice/${recommendation.scenario.id}?new=1`} scenarioId={recommendation.scenario.id}>再练：{recommendation.scenario.title}<ArrowRight aria-hidden="true" /></ScenarioLink><Link className="button button-secondary" to="/review">查看学习成长</Link></section>
-      {attempt.mode === 'family' && <section className="card family-summary" aria-labelledby="family-summary-title"><h2 id="family-summary-title">家庭陪练小结</h2><p>本次一起练习了 {skills.length} 项安全技能，保留 {corrections} 次纠正选择。家庭陪练不计入独立练习统计。</p><h3>可以一起聊聊</h3><ul><li>刚才哪一步最容易犹豫？为什么？</li><li>如果换成真实情况，第一步会先做什么？</li><li>遇到不确定时，可以找谁、通过什么渠道核实？</li></ul></section>}
+      <section className="card review-suggestion" aria-labelledby="next-title"><h2 id="next-title">接下来</h2><p>{recommendation.reason}</p><ScenarioLink className="button button-primary" to={`/practice/${recommendation.scenario.id}?new=1`} scenarioId={recommendation.scenario.id}>再练：{recommendation.scenario.title}<ArrowRight aria-hidden="true" /></ScenarioLink><Link className="button button-secondary" to="/review">查看学习成长</Link>{app.preferences.familyMode && <p className="helper-text">当前为家庭陪练模式。如需独立验证，请先到<Link to="/settings">使用设置</Link>关闭“家庭陪练模式”。</p>}</section>
+      {isFamilyAttempt && <section className="card family-summary" aria-labelledby="family-summary-title"><h2 id="family-summary-title">家庭陪练小结</h2><p>本次涉及 {skills.length} 项安全技能，完成 {completedActions.length} 个模拟安全动作，保留 {corrections} 次纠正选择。家庭陪练不计入独立练习统计。</p><h3>本次实际完成的模拟安全动作</h3><ul>{completedActions.map((action) => <li key={action}>{action}</li>)}</ul><h3>可以一起聊聊</h3><ul><li>刚才哪一步最容易犹豫？为什么？</li><li>如果换成真实情况，第一步会先做什么？</li><li>遇到不确定时，可以找谁、通过什么渠道核实？</li></ul></section>}
     </Page>;
   }
 

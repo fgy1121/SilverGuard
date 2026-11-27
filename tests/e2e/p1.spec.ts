@@ -16,6 +16,13 @@ test('P1 family mode has briefing, discussion, completion summary and isolated s
   await completeSimulator(page);
   await followPath(page, safePath(SCENARIOS[1]).slice(3));
   await expect(page.getByRole('heading', { name: '家庭陪练小结' })).toBeVisible();
+  await expect(page.locator('.summary-list')).toContainText('不计入独立技能证据');
+  await expect(page.locator('.summary-list')).not.toContainText('未练习');
+  await expect(page.getByRole('heading', { name: '本次实际完成的模拟安全动作' })).toBeVisible();
+  await expect(page.getByText('结束模拟共享（模拟）')).toBeVisible();
+  await expect(page.getByText('停止共享并寻求官方帮助（模拟）')).toBeVisible();
+  await expect(page.getByRole('link', { name: /再练：验证码不能给陌生人/ })).toHaveAttribute('href', /S01\?new=1/);
+  await expect(page.getByText(/当前为家庭陪练模式。如需独立验证/)).toBeVisible();
   const mode = await page.evaluate(async () => {
     const request = indexedDB.open('silverguard');
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
@@ -26,8 +33,43 @@ test('P1 family mode has briefing, discussion, completion summary and isolated s
   });
   expect(mode).toBe('family');
   await page.goto('/#/review');
+  await expect(page.getByRole('heading', { name: '下一步陪练什么' })).toBeVisible();
   await expect(page.locator('.record-summary > div').first().locator('strong')).toHaveText('0');
   await expect(page.getByText(/已完成 1 次家庭陪练/)).toBeVisible();
+  await expect(page.getByText('未练习').first()).toBeVisible();
+  await page.goto('/#/settings');
+  await page.getByRole('checkbox', { name: /家庭陪练模式/ }).uncheck();
+  await expect(page.getByText('设置已保存。')).toBeVisible();
+  await page.goto('/#/');
+  await page.getByRole('button', { name: '开始安全练习' }).click();
+  await expect(page.getByRole('heading', { name: '验证码不能给陌生人' })).toBeVisible();
+  await expect(page.getByText('模拟演练 · 不会联系任何人')).toBeVisible();
+});
+
+test('P1 family home uses family recommendation and places real help beside the start action', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 860 });
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: /最大/ }).click();
+  await page.getByRole('checkbox', { name: /家庭陪练模式/ }).check();
+  await expect(page.getByText('设置已保存。')).toBeVisible();
+  await page.goto('/#/');
+  const start = page.getByRole('button', { name: '开始家庭陪练' });
+  const help = page.getByRole('link', { name: '查看官方求助说明' });
+  const reason = page.locator('.hero-copy > .helper-text');
+  const speech = page.locator('.hero-side');
+  const privacy = page.locator('.privacy-note');
+  await expect(start).toBeVisible();
+  await expect(help).toBeVisible();
+  await expect(reason).toContainText('家庭陪练从“验证码不能给陌生人”开始');
+  const [startBox, helpBox, reasonBox, speechBox, privacyBox] = await Promise.all([
+    start.boundingBox(), help.boundingBox(), reason.boundingBox(), speech.boundingBox(), privacy.boundingBox(),
+  ]);
+  expect(startBox!.y).toBeLessThan(helpBox!.y);
+  expect(helpBox!.y).toBeLessThan(reasonBox!.y);
+  expect(helpBox!.y).toBeLessThan(speechBox!.y);
+  expect(helpBox!.y).toBeLessThan(privacyBox!.y);
+  await start.click();
+  await expect(page.getByRole('heading', { name: '家庭陪练开始前' })).toBeVisible();
 });
 
 test('P1 safe-action progress advances only after all simulated steps are confirmed', async ({ page }) => {

@@ -6,7 +6,7 @@ import { SpeechButton } from '../components/SpeechButton';
 import { ScenarioLink } from '../components/ScenarioLink';
 import { useApp } from '../app/useApp';
 import { SCENARIOS } from '../content/scenarios';
-import { recommendScenario } from '../core/review/review';
+import { recommendFamilyScenario, recommendScenario } from '../core/review/review';
 
 const themeIcons = [MessageCircleQuestion, ShieldAlert, WalletCards, Pill];
 
@@ -17,7 +17,7 @@ export function HomePage() {
   const navigate = useNavigate();
   const completedAttempts = attempts.filter((attempt) => attempt.status === 'completed').length;
   const completedScenarios = new Set(attempts.filter((attempt) => attempt.status === 'completed').map((attempt) => attempt.scenarioId)).size;
-  const recommendation = recommendScenario(attempts);
+  const recommendation = preferences.familyMode ? recommendFamilyScenario(attempts) : recommendScenario(attempts);
   const start = async () => {
     setBusy(true); setError('');
     try {
@@ -26,7 +26,7 @@ export function HomePage() {
     } catch { setError('暂时无法开始，请再试一次。你的已有记录没有被删除。'); }
     finally { setBusy(false); }
   };
-  const readText = `今天，练一练防骗本领。这里是安全练习，不会扣钱，不会联系任何人。${activeAttempt ? '你可以继续上次练习。' : `推荐练习：${recommendation.scenario.title}。`}真实遇到可疑情况时，请查看真实求助指南。`;
+  const readText = `今天，练一练防骗本领。这里是安全练习，不会扣钱，不会联系任何人。${activeAttempt ? '你可以继续上次练习。' : `推荐练习：${recommendation.scenario.title}。`}${preferences.familyMode ? '当前为家庭陪练模式，不计入独立技能证据。' : ''}真实遇到可疑情况时，请查看真实求助指南。`;
   return <Page title="今天，练一练防骗本领">
     <section className="hero card" aria-labelledby="hero-title">
       <div className="hero-copy">
@@ -34,8 +34,9 @@ export function HomePage() {
         <h2 id="hero-title">让第一次遇见诈骗，<br />发生在安全的练习里。</h2>
         <p>遇到可疑请求时，练习暂停、拒绝、核实和求助。选错也没关系，可以再次尝试。</p>
         <button className="button button-primary button-hero" type="button" onClick={start} disabled={busy}>
-          {busy ? '正在准备…' : activeAttempt ? '继续上次练习' : '开始安全练习'}<ArrowRight aria-hidden="true" />
+          {busy ? '正在准备…' : activeAttempt ? '继续上次练习' : preferences.familyMode ? '开始家庭陪练' : '开始安全练习'}<ArrowRight aria-hidden="true" />
         </button>
+        <div className="home-help-shortcut"><Link className="text-link" to="/help"><HeartHandshake aria-hidden="true" /> 真的遇到可疑情况？查看官方求助说明 <ArrowRight aria-hidden="true" /></Link></div>
         {error && <p className="error-text" role="alert">{error}</p>}
         <p className="helper-text">{activeAttempt ? `正在练习：${SCENARIOS.find((item) => item.id === activeAttempt.scenarioId)?.title}` : recommendation.reason}</p>
       </div>
@@ -44,8 +45,6 @@ export function HomePage() {
         <div className="privacy-note"><CheckCircle2 aria-hidden="true" /><span>无需注册<br />不拨打真实电话<br />不涉及转账</span></div>
       </div>
     </section>
-
-    <div className="home-help-shortcut"><Link className="text-link" to="/help"><HeartHandshake aria-hidden="true" /> 真的遇到可疑情况？查看官方求助说明 <ArrowRight aria-hidden="true" /></Link></div>
 
     {(completedAttempts > 0 || completedScenarios > 0) && <p className="record-strip" role="status">已真实完成 {completedAttempts} 次练习，涉及 {completedScenarios} 个不同情景。记录仅保存在当前浏览器。</p>}
 

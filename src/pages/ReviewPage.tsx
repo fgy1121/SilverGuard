@@ -3,15 +3,15 @@ import { Link, useLocation } from 'react-router-dom';
 import { ScenarioLink } from '../components/ScenarioLink';
 import { Page } from '../components/Page';
 import { useApp } from '../app/useApp';
-import { getAttemptChoices, getCorrectionCount, getRecentDailyCompletions, getSkillPresentation, getSkillStates, recommendScenario, type SkillStatus } from '../core/review/review';
+import { getAttemptChoices, getCorrectionCount, getRecentDailyCompletions, getSkillPresentation, getSkillStates, recommendFamilyScenario, recommendScenario, type SkillStatus } from '../core/review/review';
 import { SKILL_IDS } from '../core/types';
 import { SCENARIOS } from '../content/scenarios';
 
 export function ReviewPage() {
-  const { attempts } = useApp();
+  const { attempts, preferences } = useApp();
   const location = useLocation();
   const states = getSkillStates(attempts);
-  const recommendation = recommendScenario(attempts);
+  const recommendation = preferences.familyMode ? recommendFamilyScenario(attempts) : recommendScenario(attempts);
   const learningAttempts = attempts.filter((attempt) => attempt.mode === 'learning');
   const completed = learningAttempts.filter((attempt) => attempt.status === 'completed');
   const completedScenarios = new Set(completed.map((attempt) => attempt.scenarioId)).size;
@@ -39,9 +39,9 @@ export function ReviewPage() {
   return <Page title="学习成长">
     {(location.state as { notice?: string } | null)?.notice && <p className="notice" role="status">{(location.state as { notice: string }).notice}</p>}
     {!attempts.length ? <section className="card empty-state"><h2>还没有练习记录</h2><p>先完成一个情景，这里会显示你的第一次选择、纠正和完成情况。</p><ScenarioLink className="button button-primary" to="/practice/S01?new=1" scenarioId="S01">开始第一个练习 <ArrowRight aria-hidden="true" /></ScenarioLink></section> : <>
-      <section className="review-recommendation card" aria-labelledby="recommend-title"><RotateCcw aria-hidden="true" /><div><h2 id="recommend-title">下一步练什么</h2><p>{recommendation.reason}</p><ScenarioLink className="button button-primary" to={`/practice/${recommendation.scenario.id}?new=1`} scenarioId={recommendation.scenario.id}>开始：{recommendation.scenario.title}<ArrowRight aria-hidden="true" /></ScenarioLink></div></section>
+      <section className="review-recommendation card" aria-labelledby="recommend-title"><RotateCcw aria-hidden="true" /><div><h2 id="recommend-title">{preferences.familyMode ? '下一步陪练什么' : '下一步练什么'}</h2><p>{recommendation.reason}</p><ScenarioLink className="button button-primary" to={`/practice/${recommendation.scenario.id}?new=1`} scenarioId={recommendation.scenario.id}>{preferences.familyMode ? '一起练' : '开始'}：{recommendation.scenario.title}<ArrowRight aria-hidden="true" /></ScenarioLink>{preferences.familyMode && <p className="helper-text">当前推荐仅用于家庭陪练，不代表独立技能验证。如需独立练习，请先到<Link to="/settings">使用设置</Link>关闭“家庭陪练模式”。</p>}</div></section>
 
-      <section aria-labelledby="skills-title"><div className="section-heading"><h2 id="skills-title">当前技能需要</h2><p className="helper-text">优先处理需要调整的项目。</p></div><div className="skill-state-list">{orderedSkills.map((skill) => <article className={`skill-state skill-${states[skill].status}`} key={skill}><div><h3>{states[skill].label}</h3><p>{skillLabel(skill)}</p><small>{skillReason(skill)}</small></div><span>{states[skill].evidenceScenarioIds.length} 个情景的独立正确记录</span>{states[skill].status !== 'multi_scenario' && <ScenarioLink className="text-link" to={`/practice/${skillScenario(skill).id}?new=1`} scenarioId={skillScenario(skill).id}>练习这项 <ArrowRight aria-hidden="true" /></ScenarioLink>}</article>)}</div><p className="helper-text">“两个情景已练习”仅代表本站练习表现，不是真实反诈能力认证。</p></section>
+      <section aria-labelledby="skills-title"><div className="section-heading"><h2 id="skills-title">当前技能需要</h2><p className="helper-text">以下只统计独立练习，优先处理需要调整的项目。</p></div><div className="skill-state-list">{orderedSkills.map((skill) => <article className={`skill-state skill-${states[skill].status}`} key={skill}><div><h3>{states[skill].label}</h3><p>{skillLabel(skill)}</p><small>{skillReason(skill)}</small></div><span>{states[skill].evidenceScenarioIds.length} 个情景的独立正确记录</span>{states[skill].status !== 'multi_scenario' && <ScenarioLink className="text-link" to={`/practice/${skillScenario(skill).id}?new=1`} scenarioId={skillScenario(skill).id}>练习这项 <ArrowRight aria-hidden="true" /></ScenarioLink>}</article>)}</div><p className="helper-text">“两个情景已练习”仅代表本站练习表现，不是真实反诈能力认证。</p></section>
 
       {familyCompleted > 0 && <p className="record-strip"><UsersRound aria-hidden="true" /> 已完成 {familyCompleted} 次家庭陪练。陪练记录单独保留，不用于独立技能证据。</p>}
 
