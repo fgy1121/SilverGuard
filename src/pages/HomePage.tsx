@@ -45,6 +45,8 @@ export function HomePage() {
       </div>
     </section>
 
+    <div className="home-help-shortcut"><Link className="text-link" to="/help"><HeartHandshake aria-hidden="true" /> 真的遇到可疑情况？查看官方求助说明 <ArrowRight aria-hidden="true" /></Link></div>
+
     {(completedAttempts > 0 || completedScenarios > 0) && <p className="record-strip" role="status">已真实完成 {completedAttempts} 次练习，涉及 {completedScenarios} 个不同情景。记录仅保存在当前浏览器。</p>}
 
     <section aria-labelledby="themes-title">

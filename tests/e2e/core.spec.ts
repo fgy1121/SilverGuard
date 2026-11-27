@@ -47,6 +47,7 @@ test('E01 new visitor starts directly with a clear simulation label', async ({ p
   await expect(page.getByRole('heading', { name: '今天，练一练防骗本领' })).toBeVisible();
   await expect(page.getByRole('button', { name: '开始安全练习' })).toBeVisible();
   await expect(page.getByRole('link', { name: '查看真实求助指南' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '查看官方求助说明' })).toBeVisible();
   await expect(page.locator('input')).toHaveCount(0);
   await page.getByRole('button', { name: '开始安全练习' }).click();
   await expect(page.getByText('模拟演练 · 不会联系任何人')).toBeVisible();
@@ -72,7 +73,12 @@ test('E03 unsafe branch preserves the first result and recommends cross-scenario
   await expect(page.getByRole('link', { name: /再练：消息里的信息保护/ })).toHaveAttribute('href', /S07\?new=1/);
   await page.getByRole('link', { name: '查看学习成长' }).click();
   await expect(page.getByText('建议复习').first()).toBeVisible();
-  await page.locator('details').first().locator('summary').click();
+  await expect(page.getByRole('heading', { name: '下一步练什么' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '当前技能需要' })).toBeVisible();
+  await expect(page.locator('.growth-card')).not.toHaveAttribute('open', '');
+  await expect(page.locator('.history-section')).not.toHaveAttribute('open', '');
+  await page.locator('.history-section > summary').click();
+  await page.locator('.history-card > summary').click();
   await expect(page.getByText('把验证码告诉对方')).toBeVisible();
 });
 
@@ -103,7 +109,7 @@ test('E05 skip is recorded as skipped, never as mastery', async ({ page }) => {
   const store = await readStore(page);
   expect(store.attempts[0].status).toBe('abandoned');
   expect(store.attempts[0].events.at(-1)?.kind).toBe('skip');
-  await page.locator('details').first().locator('summary').click();
+  await page.locator('.history-section > summary').click();
   await expect(page.getByText('已跳过')).toBeVisible();
 });
 
@@ -120,6 +126,28 @@ test('E06 large and largest text reflow at 320/375/390/430 without overflow', as
     expect(box!.height).toBeGreaterThanOrEqual(56);
     const nav = await page.getByRole('navigation', { name: '主要导航' }).boundingBox();
     expect(nav!.y + nav!.height).toBeLessThanOrEqual(861);
+  }
+});
+
+test('E12 home and growth priorities stay usable across final viewport matrix', async ({ page }) => {
+  await completeS01(page);
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: /最大/ }).click();
+  for (const width of [320, 375, 390, 430, 768, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto('/#/');
+    await expect(page.getByRole('link', { name: '查看官方求助说明' })).toBeVisible();
+    const home = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+    expect(home.scroll, `home overflow at ${width}`).toBeLessThanOrEqual(home.client + 1);
+    await page.goto('/#/review');
+    await expect(page.getByRole('heading', { name: '下一步练什么' })).toBeVisible();
+    const growth = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+    expect(growth.scroll, `growth overflow at ${width}`).toBeLessThanOrEqual(growth.client + 1);
+    const recommendation = await page.getByRole('heading', { name: '下一步练什么' }).boundingBox();
+    const skills = await page.getByRole('heading', { name: '当前技能需要' }).boundingBox();
+    const growthStats = await page.locator('.growth-card').boundingBox();
+    expect(recommendation!.y).toBeLessThan(skills!.y);
+    expect(skills!.y).toBeLessThan(growthStats!.y);
   }
 });
 

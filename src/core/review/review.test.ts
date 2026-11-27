@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS, getNode } from '../../content/scenarios';
-import { beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../training/engine';
-import { getCorrectionCount, getRecentDailyCompletions, getSkillStates, recommendScenario } from './review';
+import { advanceToSafeAction, beginAttempt, completeSafeAction, retryChoice, selectChoice } from '../training/engine';
+import { getCorrectionCount, getRecentDailyCompletions, getSkillPresentation, getSkillStates, recommendScenario } from './review';
 import { SKILL_IDS, type Attempt, type Scenario, type SkillId } from '../types';
 
 let testTime = 1_000;
@@ -26,7 +26,22 @@ function complete(scenario: Scenario, skill = 'protectSecrets', unsafe = false, 
       const selected = node.choices.find((item) => item.safety === 'protective' && item.skills.includes(skill as never)) ?? node.choices.find((item) => item.safety === 'protective') ?? node.choices.find((item) => item.safety === 'uncertain')!;
       attempt = selectChoice(attempt, scenario, selected.id, now())!;
     } else if (node.kind === 'safeAction') attempt = completeSafeAction(attempt, scenario, now())!;
-    else if (node.kind === 'feedback' && !node.retry) attempt = { ...attempt, nodeId: node.safeActionId };
+    else if (node.kind === 'feedback' && !node.retry) attempt = advanceToSafeAction(attempt, scenario)!;
+  }
+  return attempt;
+}
+
+function completeUncertain(scenario: Scenario, id: string): Attempt {
+  const now = () => ++testTime;
+  let attempt = beginAttempt(scenario, now(), id);
+  let guard = 0;
+  while (attempt.status === 'in_progress' && guard++ < 20) {
+    const node = getNode(scenario, attempt.nodeId)!;
+    if (node.kind === 'choice') {
+      const selected = node.choices.find((item) => item.safety === 'uncertain')!;
+      attempt = selectChoice(attempt, scenario, selected.id, now())!;
+    } else if (node.kind === 'safeAction') attempt = completeSafeAction(attempt, scenario, now())!;
+    else if (node.kind === 'feedback' && !node.retry) attempt = advanceToSafeAction(attempt, scenario)!;
   }
   return attempt;
 }
@@ -110,6 +125,23 @@ describe('U07/U08 review recommendation', () => {
     });
   });
 
+  it('moves a new learner through every scenario and reaches cross-scenario evidence for all seven skills', () => {
+    const attempts: Attempt[] = [];
+    const recommended: string[] = [];
+    for (let step = 0; step < 18; step += 1) {
+      const recommendation = recommendScenario(attempts);
+      recommended.push(recommendation.scenario.id);
+      attempts.push(complete(recommendation.scenario, 'protectSecrets', false, `normal-learning-${step}`));
+      const states = getSkillStates(attempts);
+      if (SKILL_IDS.every((skill) => states[skill].status === 'multi_scenario')
+        && new Set(recommended).size === SCENARIOS.length) break;
+    }
+    expect(recommended).toEqual(['S01', 'S02', 'S04', 'S05', 'S07', 'S09', 'S06', 'S03', 'S08']);
+    expect(new Set(recommended)).toEqual(new Set(SCENARIOS.map((scenario) => scenario.id)));
+    expect(SKILL_IDS.every((skill) => getSkillStates(attempts)[skill].status === 'multi_scenario')).toBe(true);
+    expect(recommendScenario(attempts).reason).toContain('七项技能均已获得跨情景证据');
+  });
+
   it.each(SKILL_IDS)('can complete independent cross-scenario evidence for %s without a recommendation loop', (skill: SkillId) => {
     const errorScenario = SCENARIOS.find((scenario) => scenario.nodes.some((node) => node.kind === 'choice'
       && node.choices.some((choice) => choice.safety === 'needs_review' && choice.skills.includes(skill))));
@@ -128,6 +160,25 @@ describe('U07/U08 review recommendation', () => {
     const snapshotless: Attempt = { ...legacy, scenarioSnapshot: null, legacyRaw: { id: legacy.id } };
     expect(getSkillStates([snapshotless]).protectSecrets.evidenceScenarioIds).toEqual([]);
     expect(getSkillStates([snapshotless]).protectSecrets.status).toBe('review');
+  });
+
+  it('distinguishes a reasonable pause from an error and from independent evidence', () => {
+    const paused = getSkillStates([completeUncertain(SCENARIOS[0], 'reasonable-pause')]).protectSecrets;
+    expect(paused).toMatchObject({ status: 'review', currentErrorCount: 0, evidenceScenarioIds: [] });
+    expect(getSkillPresentation(paused)).toEqual({
+      label: '已完成安全练习，建议再验证',
+      reason: '暂停、求助等安全动作已经完成；再用独立正确选择验证一次。',
+    });
+
+    const practiced = getSkillStates([complete(SCENARIOS[0], 'protectSecrets', false, 'one-evidence')]).protectSecrets;
+    expect(getSkillPresentation(practiced).label).toBe('已练习');
+    const multi = getSkillStates([
+      complete(SCENARIOS[0], 'protectSecrets', false, 'multi-one'),
+      complete(SCENARIOS[6], 'protectSecrets', false, 'multi-two'),
+    ]).protectSecrets;
+    expect(getSkillPresentation(multi).label).toBe('多情景练习通过');
+    const error = getSkillStates([complete(SCENARIOS[0], 'protectSecrets', true, 'real-error')]).protectSecrets;
+    expect(getSkillPresentation(error).label).toBe('建议复习');
   });
 
   it('does not treat an unrelated safe-action skill label as linked evidence', () => {

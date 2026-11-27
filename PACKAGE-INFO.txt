@@ -1,12 +1,12 @@
-SilverGuard 银龄守护 v1.1.0 正式发布包
+SilverGuard 银龄守护 v1.1.2 正式发布包
 
-包类型：正式发布与体验测试包
+包类型：最终稳定版与比赛交付包
 生成日期：2026-11-27
-应用版本：1.1.0
-内容版本：2026-11-27.2
-本地存储结构版本：2
-发布标签：v1.1.0
-源码基线提交：以 Git 标签 v1.1.0 指向的提交为准
+应用版本：1.1.2
+内容版本：2026-11-27.4（情景语义未变，未升级）
+本地存储结构版本：3
+发布标签：v1.1.2
+源码基线提交：以 Git 标签 v1.1.2 指向的提交为准
 构建 ID 与 dirty 状态：见 static 包根目录 build-info.json；正式包必须为 dirty=false
 
 环境
@@ -17,30 +17,31 @@ SilverGuard 银龄守护 v1.1.0 正式发布包
 - Vite 8.4.0 / React 19.3.1 / TypeScript 5.9.3
 
 验证状态
-- npm ci：通过
-- TypeScript：通过
-- ESLint：通过
-- Vitest：7 个文件、87 项通过
+- npm ci：通过，265 个包
 - npm audit：0 个已知漏洞
+- TypeScript：通过
+- ESLint：通过，无警告
+- Vitest：7 个文件、120 项通过
 - 生产构建：通过
-- Chromium / WebKit 完整 E2E：68 项全部通过
-- axe：14 次自动扫描通过（7 个页面 × 2 个浏览器）；不等于完整无障碍认证
+- Chromium / WebKit 完整 E2E：86 项通过
+- axe：14 次自动扫描通过；不等于完整无障碍认证
+- 解压静态包：Chromium/WebKit 各 1 项通过，并绑定最终 buildId 与静态哈希
 - 真人试用、真机测试、人工内容签字：未执行
-- 公网部署：以 docs/FINAL_ACCEPTANCE.md 与部署记录为准
+- 公网部署：以 docs/DEPLOYMENT_STATUS.md 与部署记录为准
 
 文件
-- SilverGuard-source-v1.1.0.zip：源码、测试、文档与验收日志；不含 node_modules、dist、.git、密钥或用户数据库
-- SilverGuard-static-v1.1.0.zip：可直接托管的静态产物；index.html 位于包根目录
-- SilverGuard-evidence-v1.1.0.zip：测试日志、构建信息、审计结果与部署证据
+- SilverGuard-source-v1.1.2.zip：源码、测试、文档；不含 node_modules、dist、.git、密钥或用户数据库
+- SilverGuard-static-v1.1.2.zip：可直接托管的静态产物；index.html 位于包根目录
+- SilverGuard-evidence-v1.1.2.zip：测试日志、构建信息、审计结果与部署证据
 - TESTING-GUIDE.txt：测试步骤与反馈要求
-- SHA256SUMS.txt：交付 ZIP 的 SHA256 校验值
-- 静态包内 SHA256SUMS.txt：静态站点文件校验值（不包含该校验文件自身及说明文件）
+- PACKAGE-SHA256SUMS.txt：交付 ZIP 的 SHA-256 校验值
+- 静态包内 SHA256SUMS.txt：静态站点文件校验值（不包含该校验文件自身）
 
 已知边界
 - 无后端、账号、付费 API、真实通信、支付或设备权限。
 - 学习记录仅保存在当前浏览器，不承诺永久保存或跨设备同步。
-- 已实现安全动作模拟、学习成长、家庭陪练与 A4 打印安全行动卡。
+- 已实现安全动作模拟、学习成长、家庭陪练和 A4 打印安全行动卡。
 - 未实现匿名备份恢复、离线缓存和多学习档案。
-- 单 JS chunk 551.61 KiB，gzip 169.00 KiB；未进行独立移动设备性能测量。
+- 单 JS chunk 564.22 KiB，gzip 172.05 KiB；未进行独立移动设备性能测量。
 - 独立公益教育作品，非公安或政府官方产品。
 - 自动化通过不等于真人验收、真机测试或完整无障碍认证。

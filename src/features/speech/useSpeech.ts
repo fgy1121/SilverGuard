@@ -35,12 +35,22 @@ function preemptActiveSpeech() {
   try { window.speechSynthesis?.cancel(); } catch { /* Text remains available when speech fails. */ }
 }
 
+function stopOwnedSpeech(owner: symbol) {
+  if (activeOwner !== owner) return;
+  const stop = activeOnStop;
+  activeOwner = null;
+  activeOnStop = null;
+  stop?.();
+  try { window.speechSynthesis?.cancel(); } catch { /* Text remains available when speech fails. */ }
+}
+
 export function useSpeech(text: string, rate: number) {
   const [capability, setCapability] = useState<Capability>(() => detectSpeechCapability());
   const [speechState, setSpeechState] = useState<SpeechState>(IDLE);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const generation = useRef(0);
   const owner = useRef(Symbol('speech-owner'));
+  const mounted = useRef(true);
 
   useEffect(() => {
     if (!window.speechSynthesis) return;
@@ -57,14 +67,19 @@ export function useSpeech(text: string, rate: number) {
   const stop = useCallback(() => {
     generation.current += 1;
     utteranceRef.current = null;
-    preemptActiveSpeech();
+    stopOwnedSpeech(owner.current);
     setSpeechState(IDLE);
   }, []);
 
-  useEffect(() => () => {
-    generation.current += 1;
-    utteranceRef.current = null;
-    preemptActiveSpeech();
+  useEffect(() => {
+    const speechOwner = owner.current;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current += 1;
+      utteranceRef.current = null;
+      stopOwnedSpeech(speechOwner);
+    };
   }, []);
 
   useEffect(() => {
@@ -104,7 +119,7 @@ export function useSpeech(text: string, rate: number) {
       activeOnStop = () => {
         generation.current += 1;
         utteranceRef.current = null;
-        setSpeechState(IDLE);
+        if (mounted.current) setSpeechState(IDLE);
       };
       utterance.onstart = () => {
         if (activeOwner !== owner.current || generation.current !== currentGeneration) return;

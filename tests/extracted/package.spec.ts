@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { assertBuildIdentity } from '../shared/build-identity';
 
-test('extracted static package loads referenced assets and completes a real local path', async ({ page }) => {
+test('extracted static package loads referenced assets and completes a real local path', async ({ page, request }) => {
+  await assertBuildIdentity(request);
   const failed: string[] = [];
   page.on('requestfailed', (request) => failed.push(request.url()));
   await page.goto('/');

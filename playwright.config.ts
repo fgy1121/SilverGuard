@@ -16,9 +16,10 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
-    command: 'npm run preview -- --port 4317',
+    command: 'node scripts/serve-static.mjs',
     url: 'http://127.0.0.1:4317',
     reuseExistingServer: false,
     timeout: 120000,
+    env: { SILVERGUARD_STATIC_DIR: process.env.SILVERGUARD_STATIC_DIR ?? 'dist', SILVERGUARD_STATIC_PORT: '4317' },
   },
 });

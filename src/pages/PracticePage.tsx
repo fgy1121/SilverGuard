@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../app/useApp';
 import { getNode, getScenario } from '../content/scenarios';
 import { currentChoiceFeedback } from '../core/training/engine';
-import { getAttemptChoices, getSkillStates, recommendScenario } from '../core/review/review';
+import { getAttemptChoices, getSkillPresentation, getSkillStates, recommendScenario } from '../core/review/review';
 import { Page } from '../components/Page';
 import { Modal } from '../components/Modal';
 import { SimulationBadge } from '../components/SimulationBadge';
@@ -96,7 +96,7 @@ export function PracticePage() {
         <SpeechButton text={text} rate={app.preferences.speechRate} />
       </div>
       <section className="card" aria-labelledby="summary-skills"><h2 id="summary-skills">本次练习</h2>
-        <ul className="summary-list">{skills.map((skill) => <li key={skill}><ShieldCheck aria-hidden="true" /><span>{SKILL_LABELS[skill]}<small>{states[skill].status === 'multi_scenario' ? '已在两个不同情景中练习' : states[skill].status === 'review' ? '建议再复习' : '已记录本次安全动作'}</small></span></li>)}</ul>
+        <ul className="summary-list">{skills.map((skill) => <li key={skill}><ShieldCheck aria-hidden="true" /><span>{SKILL_LABELS[skill]}<small>{getSkillPresentation(states[skill]).label}</small></span></li>)}</ul>
         <div className="first-result"><h3>第一次选择</h3>{first.map((item) => <p key={item.event.id}>{item.label} <span className={`safety-text safety-${item.event.safety}`}>{item.event.safety === 'needs_review' ? '需要调整' : item.event.safety === 'uncertain' ? '暂停并求助' : '保护性选择'}</span></p>)}</div>
         <p className="helper-text">{corrections > 0 ? `另有 ${corrections} 次纠正选择，已单独保留，没有覆盖第一次结果。` : '本次没有需要纠正的选择。'}</p>
       </section>

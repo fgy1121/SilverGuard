@@ -180,7 +180,19 @@ button.text-link { font-size: 1rem; }
 .record-summary svg { color: var(--primary); }
 .record-summary strong { font-size: 2rem; color: var(--primary-dark); }
 .record-summary p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
-.growth-card { margin-bottom: 1.75rem; }
+.home-help-shortcut { margin: 1rem 0; }
+.home-help-shortcut .text-link { color: #762C0E; min-height: 56px; }
+.growth-card, .history-section { padding: 0; }
+.growth-card > summary, .history-section > summary { min-height: 64px; padding: 1rem 1.2rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.growth-card > summary::-webkit-details-marker, .history-section > summary::-webkit-details-marker { display: none; }
+.growth-card h2, .history-section h2 { margin: 0; }
+.growth-card > summary .text-link { font-size: 1rem; }
+.summary-hint { color: var(--muted); font-size: 1rem; font-weight: 700; }
+.growth-card > summary .summary-hint::after, .history-section > summary .summary-hint::after { content: " ＋"; }
+.growth-card[open] > summary .summary-hint::after, .history-section[open] > summary .summary-hint::after { content: " －"; }
+.growth-detail { padding: 0 1.2rem 1.2rem; border-top: 1px solid var(--soft-line); }
+.history-section .history-list { padding: 0 1.2rem 1.2rem; }
+.review-recommendation { margin-top: 0; }
 .growth-chart { list-style: none; padding: 1rem 0 0; margin: 0 0 1.25rem; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
 .growth-chart li { margin: 0; display: grid; justify-items: center; gap: 0.4rem; font-size: 1rem; color: var(--muted); }
 .growth-bar-track { width: min(42px, 100%); height: 110px; display: flex; align-items: flex-end; background: #EDF2EF; border-radius: 8px; overflow: hidden; }

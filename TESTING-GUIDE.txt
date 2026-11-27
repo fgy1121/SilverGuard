@@ -1,4 +1,4 @@
-SilverGuard 银龄守护 · v1.1.0 测试包说明
+SilverGuard 银龄守护 · v1.1.2 测试包说明
 
 一、这个包是什么
 - 面向老年人及家属的本地防诈骗模拟练习工具。
@@ -7,14 +7,14 @@ SilverGuard 银龄守护 · v1.1.0 测试包说明
 - 独立公益教育作品，非公安或政府官方产品。
 
 二、快速体验静态包
-1. 解压 SilverGuard-static-v1.1.0.zip。
+1. 解压 SilverGuard-static-v1.1.2.zip。
 2. 用任意静态网站服务器托管解压后的文件，确保 index.html 位于网站根目录。
 3. 用浏览器打开网站地址。
 4. 也可在本机运行源码包：npm run preview，然后访问 http://127.0.0.1:4173。
 注意：不要直接双击 index.html 使用 file:// 打开；部分浏览器会限制模块脚本。
 
 三、从源码运行
-1. 解压 SilverGuard-source-v1.1.0.zip。
+1. 解压 SilverGuard-source-v1.1.2.zip。
 2. 进入 silverguard 目录。
 3. 执行 npm ci。
 4. 执行 npm run dev。

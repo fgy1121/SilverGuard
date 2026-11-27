@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 
 const root = resolve(import.meta.dirname, '..');
-const output = resolve(process.env.SILVERGUARD_CAPTURE_DIR ?? join(root, 'release', 'v1.1.1', 'evidence-input', 'screenshots'));
+const output = resolve(process.env.SILVERGUARD_CAPTURE_DIR ?? join(root, 'release', 'v1.1.2', 'evidence-input', 'screenshots'));
 const port = 4319;
 mkdirSync(output, { recursive: true });
 const server = spawn(process.execPath, ['scripts/serve-static.mjs'], {

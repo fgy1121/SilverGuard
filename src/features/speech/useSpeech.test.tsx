@@ -55,14 +55,22 @@ describe('U12 speech capability and lifecycle', () => {
     expect(detectSpeechCapability().mayUseNetwork).toBe(true);
   });
 
-  it('cancels speech on unmount and when text changes', () => {
+  it('cancels active speech when text changes', () => {
     const { synth } = mockSpeech();
-    const { rerender, unmount } = renderHook(({ text }) => useSpeech(text, 0.9), { initialProps: { text: '第一页' } });
+    const { result, rerender } = renderHook(({ text }) => useSpeech(text, 0.9), { initialProps: { text: '第一页' } });
+    act(() => result.current.speak());
     synth.cancel.mockClear();
     rerender({ text: '第二页' });
-    expect(synth.cancel).toHaveBeenCalled();
+    expect(synth.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels active speech on unmount', () => {
+    const { synth } = mockSpeech();
+    const { result, unmount } = renderHook(() => useSpeech('第一页', 0.9));
+    act(() => result.current.speak());
+    synth.cancel.mockClear();
     unmount();
-    expect(synth.cancel).toHaveBeenCalledTimes(2);
+    expect(synth.cancel).toHaveBeenCalledTimes(1);
   });
 
   it('supports speak, pause, resume and stop state transitions', () => {
@@ -161,5 +169,42 @@ describe('U12 speech capability and lifecycle', () => {
     expect(second.result.current.status).toBe('speaking');
     expect(synth.speak).toHaveBeenCalledTimes(2);
     expect(synth.cancel).toHaveBeenCalled();
+  });
+
+  it('does not let a non-owner stop or unmount cancel the active component speech', () => {
+    const { synth } = mockSpeech();
+    const first = renderHook(() => useSpeech('第一段', 0.9));
+    const second = renderHook(() => useSpeech('第二段', 0.9));
+    act(() => first.result.current.speak());
+    synth.cancel.mockClear();
+    act(() => second.result.current.stop());
+    second.unmount();
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(first.result.current.status).toBe('speaking');
+  });
+
+  it('does not let a non-owner text update cancel the active component speech', () => {
+    const { synth } = mockSpeech();
+    const first = renderHook(() => useSpeech('第一段', 0.9));
+    const second = renderHook(({ text }) => useSpeech(text, 0.9), { initialProps: { text: '第二段' } });
+    act(() => first.result.current.speak());
+    synth.cancel.mockClear();
+    second.rerender({ text: '第二段已更新' });
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(first.result.current.status).toBe('speaking');
+  });
+
+  it('ignores stale callbacks from a preempted owner', () => {
+    const { synth, current } = mockSpeech();
+    const first = renderHook(() => useSpeech('第一段', 0.9));
+    const second = renderHook(() => useSpeech('第二段', 0.9));
+    act(() => first.result.current.speak());
+    const stale = current();
+    synth.cancel.mockClear();
+    act(() => second.result.current.speak());
+    act(() => stale?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    expect(first.result.current.status).toBe('idle');
+    expect(second.result.current.status).toBe('speaking');
+    expect(synth.cancel).toHaveBeenCalledTimes(1);
   });
 });

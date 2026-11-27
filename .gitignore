@@ -10,3 +10,4 @@ release/
 !.env.example
 .silverguard-*
 public/build-info.json
+*.qoder.site

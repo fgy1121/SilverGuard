@@ -98,56 +98,87 @@ export function getSkillStates(attempts: Attempt[]): Record<SkillId, SkillState>
   })) as Record<SkillId, SkillState>;
 }
 
+export function getSkillPresentation(state: SkillState) {
+  if (state.currentErrorCount > 0) {
+    return { label: '建议复习', reason: '最近一次练习出现了需要调整的选择，建议再次确认。' };
+  }
+  if (state.evidenceScenarioIds.length >= 2) {
+    return { label: '多情景练习通过', reason: '已在两个不同情景中完成，可按需继续复习。' };
+  }
+  if (state.evidenceScenarioIds.length === 1) {
+    return { label: '已练习', reason: '已在一个情景中完成，建议换一个情景再次练习。' };
+  }
+  if (state.status === 'review') {
+    return { label: '已完成安全练习，建议再验证', reason: '暂停、求助等安全动作已经完成；再用独立正确选择验证一次。' };
+  }
+  return { label: '未练习', reason: '还没有独立完成记录，可以先从模拟练习开始。' };
+}
+
 export function recommendScenario(attempts: Attempt[]): { scenario: Scenario; reason: string } {
   const states = getSkillStates(attempts);
   const learningAttempts = attempts.filter((attempt) => attempt.mode === 'learning');
-  const relevant = SKILL_IDS.filter((skill) => states[skill].status === 'review')
+  const completedAttempts = learningAttempts.filter((attempt) => attempt.status === 'completed');
+  const completedScenarioIds = new Set(completedAttempts.map((attempt) => attempt.scenarioId));
+  const attemptedScenarioIds = new Set(learningAttempts.map((attempt) => attempt.scenarioId));
+  const latestCompletedId = completedAttempts.sort((a, b) => b.startedAt - a.startedAt)[0]?.scenarioId;
+  const lastPractice = new Map<string, number>();
+  for (const attempt of learningAttempts) lastPractice.set(attempt.scenarioId, Math.max(lastPractice.get(attempt.scenarioId) ?? 0, attempt.startedAt));
+
+  const errorSkills = SKILL_IDS.filter((skill) => states[skill].currentErrorCount > 0)
     .sort((a, b) => states[b].reviewCount - states[a].reviewCount
       || (states[b].latestErrorAt ?? 0) - (states[a].latestErrorAt ?? 0)
       || SKILL_IDS.indexOf(a) - SKILL_IDS.indexOf(b));
-  if (!relevant.length) {
-    const latestCompleted = learningAttempts.filter((attempt) => attempt.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)[0];
-    const unpracticed = SKILL_IDS.filter((skill) => states[skill].status === 'unpracticed');
-    const preferred = SCENARIOS.find((scenario) => unpracticed.some((skill) => scenario.skills.includes(skill)))
-      ?? SCENARIOS.find((scenario) => scenario.id !== latestCompleted?.scenarioId)
-      ?? SCENARIOS[0];
-    return {
-      scenario: preferred,
-      reason: latestCompleted ? '换一个情景继续练习，进一步验证安全动作。' : '从敏感信息保护开始，一步一步练习。',
-    };
+  const unpracticedSkills = SKILL_IDS.filter((skill) => states[skill].status === 'unpracticed');
+  const verificationSkills = SKILL_IDS.filter((skill) => states[skill].evidenceScenarioIds.length < 2
+    && states[skill].currentErrorCount === 0 && states[skill].status !== 'unpracticed');
+  const targetSkills = errorSkills.length ? errorSkills : unpracticedSkills.length ? unpracticedSkills : verificationSkills;
+
+  if (!targetSkills.length) {
+    const scenario = [...SCENARIOS].sort((a, b) => Number(completedScenarioIds.has(a.id)) - Number(completedScenarioIds.has(b.id))
+      || (lastPractice.get(a.id) ?? 0) - (lastPractice.get(b.id) ?? 0)
+      || Number(a.id === latestCompletedId) - Number(b.id === latestCompletedId)
+      || a.id.localeCompare(b.id))[0];
+    return { scenario, reason: '七项技能均已获得跨情景证据。换一个情景巩固安全动作，避免只记住单一路径。' };
   }
-  const latestCompletedId = learningAttempts.filter((attempt) => attempt.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)[0]?.scenarioId;
-  const lastPractice = new Map<string, number>();
-  for (const attempt of learningAttempts) lastPractice.set(attempt.scenarioId, Math.max(lastPractice.get(attempt.scenarioId) ?? 0, attempt.startedAt));
-  const primarySkill = relevant[0];
+
+  const primarySkill = targetSkills[0];
   const candidates = SCENARIOS.flatMap((scenario) => {
     if (!scenario.skills.includes(primarySkill)) return [];
-    const matched = relevant.filter((skill) => scenario.skills.includes(skill));
-    const needsVerification = states[primarySkill].evidenceScenarioIds.includes(scenario.id) ? 0 : 1;
+    const matched = targetSkills.filter((skill) => scenario.skills.includes(skill));
+    const providesNewEvidence = !states[primarySkill].evidenceScenarioIds.includes(scenario.id);
     const isLatestError = states[primarySkill].currentErrorCount > 0 && states[primarySkill].latestErrorScenarioId === scenario.id;
     return [{
-      scenario, matched, needsVerification, isLatestError,
+      scenario,
+      matchedCount: matched.length,
+      providesNewEvidence,
+      isLatestError,
+      completed: completedScenarioIds.has(scenario.id),
+      attempted: attemptedScenarioIds.has(scenario.id),
       last: lastPractice.get(scenario.id) ?? 0,
     }];
-  }).sort((a, b) => b.needsVerification - a.needsVerification
+  }).sort((a, b) => Number(b.providesNewEvidence) - Number(a.providesNewEvidence)
     || Number(a.isLatestError) - Number(b.isLatestError)
-    || b.matched.length - a.matched.length
+    || b.matchedCount - a.matchedCount
+    || Number(a.completed) - Number(b.completed)
+    || Number(b.attempted) - Number(a.attempted)
+    || a.last - b.last
     || Number(a.scenario.id === latestCompletedId) - Number(b.scenario.id === latestCompletedId)
-    || a.last - b.last || a.scenario.id.localeCompare(b.scenario.id));
-  if (!candidates.length) {
-    const skill = relevant[0];
-    const scenario = SCENARIOS.find((item) => item.id === states[skill].latestErrorScenarioId) ?? SCENARIOS[0];
-    return { scenario, reason: `针对“${states[skill].label}”暂时没有其他匹配情景，请重新练习当前情景。` };
-  }
+    || a.scenario.id.localeCompare(b.scenario.id));
+
   const selected = candidates[0];
-  const skill = primarySkill;
-  const state = states[skill];
-  const alreadyEvidenced = state.evidenceScenarioIds.includes(selected.scenario.id);
-  const reason = alreadyEvidenced
-    ? `针对“${state.label}”再次独立练习，巩固已记录的安全动作。`
-    : state.evidenceScenarioIds.length === 1
-      ? `“${state.label}”已在另一个情景完成；换一个情景独立验证，才能形成跨情景证据。`
-      : `针对“${state.label}”换一个情景再练一次，先独立做出保护性选择。`;
+  if (!selected) {
+    const scenario = SCENARIOS.find((item) => item.id === states[primarySkill].latestErrorScenarioId) ?? SCENARIOS[0];
+    return { scenario, reason: `针对“${states[primarySkill].label}”暂时没有其他匹配情景，请重新练习当前情景。` };
+  }
+
+  const state = states[primarySkill];
+  const reason = state.currentErrorCount > 0
+    ? `先处理“${state.label}”的未解决错误：在“${selected.scenario.title}”中重新独立完成保护性选择和安全动作。`
+    : state.status === 'unpracticed'
+      ? `开始练习“${state.label}”：在“${selected.scenario.title}”中完成第一次独立安全验证。`
+      : state.evidenceScenarioIds.length === 0
+        ? `“${state.label}”已有安全动作记录，但还缺少独立正确证据；在“${selected.scenario.title}”中再验证一次。`
+        : `“${state.label}”已在另一个情景完成；换到“${selected.scenario.title}”形成跨情景证据。`;
   return { scenario: selected.scenario, reason };
 }
 
