@@ -70,6 +70,25 @@ describe('AppContext storage boundaries', () => {
     expect(result.current.preferences.highContrast).toBe(false);
   });
 
+  it('waits for an in-flight settings save before starting a scenario', async () => {
+    const { result } = renderHook(() => useApp(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    let releaseSave!: () => void;
+    vi.spyOn(Repository.prototype, 'savePreferences').mockImplementation(() => new Promise<void>((resolve) => { releaseSave = resolve; }));
+    let settingsSave!: ReturnType<typeof result.current.updatePreferences>;
+    act(() => { settingsSave = result.current.updatePreferences({ ...result.current.preferences, highContrast: true }); });
+    let scenarioStart!: ReturnType<typeof result.current.startScenario>;
+    act(() => { scenarioStart = result.current.startScenario('S01'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.activeAttempt).toBeNull();
+    await act(async () => {
+      releaseSave();
+      await settingsSave;
+      await scenarioStart;
+    });
+    expect(result.current.activeAttempt?.scenarioId).toBe('S01');
+  });
+
   it('starts family attempts without counting them as independent evidence', async () => {
     const { result } = renderHook(() => useApp(), { wrapper });
     await waitFor(() => expect(result.current.ready).toBe(true));

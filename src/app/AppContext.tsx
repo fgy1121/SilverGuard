@@ -14,6 +14,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const snapshotRef = useRef<Snapshot>(EMPTY);
   const modeRef = useRef<StorageMode>('persistent');
   const busy = useRef(false);
+  const idleWaiters = useRef<(() => void)[]>([]);
   const mutationGeneration = useRef(0);
   const reloadGeneration = useRef(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
@@ -99,9 +100,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     busy.current = true;
   };
 
+  const waitForIdle = useCallback(() => busy.current
+    ? new Promise<void>((resolve) => { idleWaiters.current.push(resolve); })
+    : Promise.resolve(), []);
+
+  const releaseMutation = useCallback(() => {
+    busy.current = false;
+    const waiters = idleWaiters.current.splice(0);
+    for (const resolve of waiters) resolve();
+  }, []);
+
   const startScenario = useCallback(async (scenarioId: string, options: { restart?: boolean } = {}) => {
     const scenario = getScenario(scenarioId);
     if (!scenario) throw new Error('找不到这个情景');
+    await waitForIdle();
     const current = snapshotRef.current;
     const previous = current.activeAttempt;
     if (!options.restart && previous?.scenarioId === scenarioId && previous.scenarioVersion === scenario.version) return previous;
@@ -137,9 +149,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       return result.attempt;
     } finally {
-      busy.current = false;
+      releaseMutation();
     }
-  }, [apply, enterTemporary, reload, replaceInMemory]);
+  }, [apply, enterTemporary, reload, releaseMutation, replaceInMemory, waitForIdle]);
 
   const mutate = useCallback(async (transform: (attempt: Attempt) => Attempt | null) => {
     const active = snapshotRef.current.activeAttempt;
@@ -172,9 +184,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       commitAttempt(result.attempt);
     } finally {
-      busy.current = false;
+      releaseMutation();
     }
-  }, [commitAttempt, enterTemporary, reload]);
+  }, [commitAttempt, enterTemporary, reload, releaseMutation]);
 
   const choose = useCallback((choiceId: string) => mutate((attempt) => {
     const scenario = getScenario(attempt.scenarioId);
@@ -212,9 +224,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return 'persisted';
     } finally {
-      busy.current = false;
+      releaseMutation();
     }
-  }, [apply, enterTemporary]);
+  }, [apply, enterTemporary, releaseMutation]);
 
   const clearData = useCallback(async (): Promise<SaveResult> => {
     mutationGeneration.current += 1;
@@ -232,9 +244,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setStorageMessage('删除没有成功，本机记录和设置保持不变。');
       throw error;
     } finally {
-      busy.current = false;
+      releaseMutation();
     }
-  }, [apply]);
+  }, [apply, releaseMutation]);
 
   return <AppContext.Provider value={{
     ...snapshot, ready, storageMode, storageAvailable: storageMode === 'persistent', storageMessage,
