@@ -32,5 +32,5 @@
 25. 最终 `npm ci`、TypeScript、ESLint、Vitest、生产构建与 `npm audit` 通过。Vitest 为 7 个文件、87 项；audit 为 0 个已知漏洞。构建主 JS chunk 551.61 KiB，gzip 169.00 KiB，保留超过 500 KiB 提示。
 26. 最终 Chromium / WebKit E2E 68 项全部通过，包含 9 个情景的保护性与纠错路径、P1 三项流程、14 次 axe 扫描、刷新恢复、跳过、设置删除、存储失败降级和跨标签页竞争。日志：`docs/test-logs/v1.1.0-e2e.log`。
 27. V1.1 文档已同步到 9 个情景、87 项单测、68 项 E2E、14 次 axe 与 P1 实际状态；公网部署、干净提交构建、人工内容签字、真人试用和真机测试仍按实际结果更新。
-28. 已创建正式提交 `787769f` 与标签 `v1.1.0`，并从干净工作区构建出 `dirty: false` 的正式产物，buildId 为 `ddc470a5-c803-4cf6-ba90-270f50d7c823`。
+28. 已创建正式提交与标签 `v1.1.0`，并从干净工作区构建出 `dirty: false` 的正式产物；最终提交哈希与 buildId 以 static 包根目录 `build-info.json` 为准。
 29. 公网部署未执行：当前会话 `mcp_list` 未返回 Qoder Sites 工具，且未找到 Qoder 部署 CLI。未使用第三方托管，未生成正式链接；详细记录见 `DEPLOYMENT_STATUS.md`。
