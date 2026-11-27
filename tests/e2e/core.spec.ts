@@ -126,6 +126,7 @@ test('E06 large and largest text reflow at 320/375/390/430 without overflow', as
     expect(box!.height).toBeGreaterThanOrEqual(56);
     const nav = await page.getByRole('navigation', { name: '主要导航' }).boundingBox();
     expect(nav!.y + nav!.height).toBeLessThanOrEqual(861);
+    expect(860 - (nav!.y + nav!.height)).toBeGreaterThanOrEqual(46);
   }
 });
 
