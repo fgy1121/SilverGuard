@@ -126,7 +126,10 @@ test('E06 large and largest text reflow at 320/375/390/430 without overflow', as
 test('E07 keyboard focus, 200 percent zoom and dialog focus return', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/#/practice/S01?new=1');
+  const decisionHeading = page.getByRole('heading', { name: '你会怎么做？' });
+  await expect(decisionHeading).toBeVisible();
   await page.bringToFront();
+  await decisionHeading.focus();
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   const skipLink = page.getByRole('link', { name: '跳到主要内容' });
   await skipLink.focus();

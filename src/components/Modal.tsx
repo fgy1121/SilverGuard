@@ -9,7 +9,7 @@ export function Modal({ title, children, onClose, restoreFocusTo }: { title: str
     dialog.showModal();
     return () => {
       dialog.close();
-      trigger?.focus();
+      requestAnimationFrame(() => trigger?.focus());
     };
   }, [restoreFocusTo]);
   return <dialog ref={ref} className="modal" aria-labelledby="modal-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
