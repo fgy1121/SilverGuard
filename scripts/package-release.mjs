@@ -190,7 +190,12 @@ function verifyExtraction(kind, zipFile, entries) {
 }
 
 function packageKind(kind) {
-  if (kind === 'evidence') rmSync(join(EVIDENCE_INPUT, 'evidence-package-verification.json'), { force: true });
+  if (kind === 'evidence') {
+    rmSync(join(EVIDENCE_INPUT, 'evidence-package-verification.json'), { force: true });
+    const prior = ['source', 'static'].map((item) => JSON.parse(readFileSync(join(VERIFICATION, `${item}-verification.json`), 'utf8')));
+    const provisional = prior.map((result) => `${result.sha256}  ${result.package}`).join('\n');
+    writeFileSync(join(EVIDENCE_INPUT, 'PACKAGE-SHA256SUMS.txt'), `${provisional}\n# Evidence ZIP hash is recorded in the external final PACKAGE-SHA256SUMS.txt to avoid self-reference.\n`);
+  }
   const root = kind === 'static' ? join(ROOT, 'dist') : kind === 'source' ? ROOT : EVIDENCE_INPUT;
   const files = kind === 'source'
     ? SOURCE_ENTRIES.flatMap((entry) => {
@@ -216,6 +221,14 @@ function packageKind(kind) {
 }
 
 const requested = process.argv[2] ?? 'all';
+if (requested === 'finalize') {
+  const results = ['source', 'static', 'evidence'].map((kind) => JSON.parse(readFileSync(join(VERIFICATION, `${kind}-verification.json`), 'utf8')));
+  const manifest = results.map((result) => `${result.sha256}  ${result.package}`).join('\n');
+  writeFileSync(join(RELEASE, 'PACKAGE-SHA256SUMS.txt'), `${manifest}\n`);
+  writeFileSync(join(EVIDENCE_INPUT, 'PACKAGE-SHA256SUMS.txt'), `${manifest}\n`);
+  console.log('Final package checksum manifest written');
+  process.exit(0);
+}
 const kinds = requested === 'all' ? ['source', 'static', 'evidence'] : [requested];
 if (kinds.some((kind) => !ZIP_NAMES[kind])) throw new Error(`Unknown package kind: ${requested}`);
 const results = kinds.map(packageKind);
