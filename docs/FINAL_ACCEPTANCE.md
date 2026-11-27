@@ -26,7 +26,7 @@
 | TypeScript | 通过 | `final-checks.log` |
 | ESLint | 通过，无警告 | `final-checks.log` |
 | Vitest | 7 个文件、113 项通过 | `final-checks.log` |
-| 生产构建 | 通过；单 JS chunk 562.48 KiB，gzip 171.56 KiB；有超过 500 KiB 的非阻断提示 | `final-build.log`、`build-info.json` |
+| 生产构建 | 通过；单 JS chunk 562.57 KiB，gzip 171.60 KiB；有超过 500 KiB 的非阻断提示 | `final-build.log`、`build-info.json` |
 | Chromium / WebKit E2E | 82 项全部通过（68 项既有回归 + 14 项 V1.1.1 回归） | `final-e2e.log` |
 | axe 自动扫描 | 14 次扫描通过（7 个页面 × 2 个浏览器），包含在 E2E 中 | `final-e2e.log` |
 | ZIP 解压与哈希 | source/static/evidence 均通过 UTF-8 路径检查、全新目录解压和逐文件哈希比对 | `*-package-verification.json` |

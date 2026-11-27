@@ -32,7 +32,7 @@ try {
   await page.screenshot({ path: join(output, 'desktop-home.png'), fullPage: true });
 
   await page.goto(`http://127.0.0.1:${port}/#/scenarios`);
-  await page.getByRole('heading', { name: '选一个情景，开始练习' }).waitFor();
+  await page.getByRole('heading', { name: '选择一个安全练习' }).waitFor();
   await page.screenshot({ path: join(output, 'desktop-scenarios.png'), fullPage: true });
 
   await page.goto(`http://127.0.0.1:${port}/#/practice/S01?new=1`);
