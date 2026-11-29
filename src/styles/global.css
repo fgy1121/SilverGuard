@@ -313,7 +313,7 @@ button.text-link { font-size: 1rem; }
   .page { padding: 1.25rem 0.85rem calc(10rem + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
   button, summary, input { scroll-margin-bottom: calc(10rem + env(safe-area-inset-bottom)); }
-  .bottom-nav { bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .bottom-nav { bottom: 0; padding-bottom: calc(48px + 0.5rem + env(safe-area-inset-bottom)); }
   .page-heading { flex-direction: column; gap: 0; }
   .page-heading .simulation-badge { margin-bottom: 0.9rem; }
   h1 { font-size: 1.75rem; }

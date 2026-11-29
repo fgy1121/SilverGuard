@@ -125,8 +125,11 @@ test('E06 large and largest text reflow at 320/375/390/430 without overflow', as
     const box = await page.getByRole('button', { name: '拒绝提供验证码' }).boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(56);
     const nav = await page.getByRole('navigation', { name: '主要导航' }).boundingBox();
-    expect(nav!.y + nav!.height).toBeLessThanOrEqual(861);
-    expect(860 - (nav!.y + nav!.height)).toBeGreaterThanOrEqual(46);
+    expect(nav!.y + nav!.height).toBeGreaterThanOrEqual(859);
+    for (const link of await page.getByRole('navigation', { name: '主要导航' }).getByRole('link').all()) {
+      const linkBox = await link.boundingBox();
+      expect(860 - (linkBox!.y + linkBox!.height), `nav link clearance at ${width}`).toBeGreaterThanOrEqual(46);
+    }
   }
 });
 

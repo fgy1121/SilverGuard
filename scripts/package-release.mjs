@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, w
 import { basename, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const VERSION = '1.1.3';
+const VERSION = '1.1.4';
 const ROOT = resolve(import.meta.dirname, '..');
 const RELEASE = join(ROOT, 'release', `v${VERSION}`);
 const EVIDENCE_INPUT = join(RELEASE, 'evidence-input');
